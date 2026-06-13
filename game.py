@@ -101,6 +101,7 @@ class Game:
         """Neues Spiel von Titelbildschirm oder Neustart."""
         self.show_title = False
         self._reset_state(spawn_enemies=True)
+        self.player.make_invincible(settings.START_GRACE_MS)
 
     def _enemy_speed_for_wave(self) -> float:
         """Gegnergeschwindigkeit steigt leicht mit der Welle."""
@@ -593,9 +594,6 @@ class Game:
         hs_text = self._render_text(
             "highscore", f"Rekord: {self.highscore}", self.font, settings.COLOR_GRAY
         )
-        lives_text = self._render_text(
-            "lives", f"Leben: {self.lives}", self.font, settings.COLOR_WHITE
-        )
         laser_text = self._render_text(
             "laser",
             f"Laser: {self.player.laser_level}/{settings.MAX_LASER_LEVEL}",
@@ -637,10 +635,46 @@ class Game:
         self.game_surface.blit(drone_text, (10, 88))
         if status_parts:
             self.game_surface.blit(status_text, (10, 114))
-        self.game_surface.blit(
-            lives_text,
-            (settings.SCREEN_WIDTH - lives_text.get_width() - 10, 10),
+        self._draw_life_pips()
+        self._draw_wave_progress()
+
+    def _draw_life_pips(self) -> None:
+        """Leben als kleine Kreise oben rechts anzeigen."""
+        for index in range(settings.STARTING_LIVES):
+            x = settings.SCREEN_WIDTH - 18 - index * 22
+            y = 18
+            if index < self.lives:
+                color = settings.COLOR_PLAYER
+            else:
+                color = (50, 50, 60)
+            pygame.draw.circle(self.game_surface, color, (x, y), 8)
+            pygame.draw.circle(self.game_surface, settings.COLOR_PLAYER_ACCENT, (x, y), 8, 1)
+
+    def _draw_wave_progress(self) -> None:
+        """Fortschrittsbalken bis zur nächsten Welle unten am Bildschirm."""
+        if self.show_title or self.game_over:
+            return
+
+        elapsed_in_wave = (pygame.time.get_ticks() - self._game_start_time) % settings.WAVE_DURATION_MS
+        progress = elapsed_in_wave / settings.WAVE_DURATION_MS
+        bar_y = settings.SCREEN_HEIGHT - settings.WAVE_PROGRESS_MARGIN
+        bar_width = settings.SCREEN_WIDTH - 2 * settings.WAVE_PROGRESS_MARGIN
+        filled_width = int(bar_width * progress)
+        bar_rect = pygame.Rect(
+            settings.WAVE_PROGRESS_MARGIN,
+            bar_y,
+            bar_width,
+            settings.WAVE_PROGRESS_BAR_HEIGHT,
         )
+        pygame.draw.rect(self.game_surface, (40, 40, 50), bar_rect)
+        if filled_width > 0:
+            fill_rect = pygame.Rect(
+                settings.WAVE_PROGRESS_MARGIN,
+                bar_y,
+                filled_width,
+                settings.WAVE_PROGRESS_BAR_HEIGHT,
+            )
+            pygame.draw.rect(self.game_surface, settings.COLOR_PLAYER, fill_rect)
 
     def _draw_feedback(self) -> None:
         """Kurz eingeblendeten MAX-/Bonus-Hinweis zeichnen."""

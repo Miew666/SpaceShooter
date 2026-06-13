@@ -48,6 +48,7 @@ PLAYER_WIDTH = 48
 PLAYER_HEIGHT = 48
 STARTING_LIVES = 3
 INVINCIBILITY_MS = 1500  # Unverwundbarkeit nach Treffer (Millisekunden)
+START_GRACE_MS = 2500  # Kurze Unverwundbarkeit nach Spielstart
 
 # Projektile
 BULLET_SPEED = 10
@@ -118,6 +119,7 @@ COMBO_FEEDBACK_MIN = 3
 
 # Gegner & Wellen
 ENEMY_SPEED = 2
+ENEMY_SPEED_PER_WAVE = 0.15
 # Gegner-Schuss-Skalierung pro Welle (Multiplikator auf Basis-Intervall)
 ENEMY_SHOOT_SCALE_PER_WAVE = 0.04
 ENEMY_SHOOT_SCALE_MIN = 0.55
@@ -131,6 +133,9 @@ ENEMIES_PER_WAVE = 4  # Basis-Gegner pro Spawn
 ENEMIES_PER_WAVE_MAX = 12  # Obergrenze Gegner pro Spawn
 ENEMIES_GROWTH_EVERY_N_WAVES = 2  # Alle N Wellen +1 Gegner
 WAVE_DURATION_MS = 12000  # Alle 12 Sekunden steigt die Wellennummer
+WAVE_SCORE_BONUS = 1  # Extra-Punkte pro Welle bei jedem Kill
+WAVE_PROGRESS_BAR_HEIGHT = 4
+WAVE_PROGRESS_MARGIN = 10
 
 # Punkte
 SCORE_PER_HIT = 10
@@ -148,8 +153,6 @@ SOUND_VOLUME_POWERUP = 0.4
 SOUND_VOLUME_BOMB = 0.5
 SOUND_VOLUME_HURT = 0.45
 SOUND_VOLUME_GAME_OVER = 0.5
-
-WAVE_SCORE_BONUS = 1  # Extra-Punkte pro Welle bei jedem Kill
 
 # Sternenhintergrund
 STAR_COUNT = 120

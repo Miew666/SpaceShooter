@@ -2,6 +2,8 @@
 
 import random
 
+import math
+
 import pygame
 
 import settings
@@ -584,6 +586,7 @@ class Game:
             status_parts.append("Schild")
         if self.player.magnet_active:
             status_parts.append(f"Magnet {magnet_secs}s")
+        status_parts.append(f"Gegner: {len(self.enemies)}")
 
         score_text = self._render_text(
             "score", f"Score: {self.score}", self.font, settings.COLOR_WHITE
@@ -785,12 +788,23 @@ class Game:
         hint_rect = hint.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT - 60))
         self.game_surface.blit(hint, hint_rect)
 
+    def _draw_powerups(self) -> None:
+        """Power-Ups mit leichtem Puls-Effekt zeichnen."""
+        ticks = pygame.time.get_ticks()
+        for powerup in self.powerups:
+            pulse = 1.0 + 0.06 * abs(math.sin(ticks * 0.008 + powerup.rect.x))
+            width = max(1, int(powerup.rect.width * pulse))
+            height = max(1, int(powerup.rect.height * pulse))
+            image = pygame.transform.scale(powerup.image, (width, height))
+            draw_rect = image.get_rect(center=powerup.rect.center)
+            self.game_surface.blit(image, draw_rect)
+
     def _draw(self) -> None:
         """Spiel auf virtuelle Surface zeichnen und skaliert auf Vollbild blitten."""
         self.game_surface.fill(settings.COLOR_BLACK)
         self.starfield.draw(self.game_surface)
         self.enemies.draw(self.game_surface)
-        self.powerups.draw(self.game_surface)
+        self._draw_powerups()
         self.enemy_lasers.draw(self.game_surface)
         self.bullets.draw(self.game_surface)
         self.particles.draw(self.game_surface)

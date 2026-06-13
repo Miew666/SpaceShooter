@@ -1,5 +1,7 @@
 """Spieler-Raumschiff."""
 
+import math
+
 import pygame
 
 import settings
@@ -159,13 +161,30 @@ class Player(pygame.sprite.Sprite):
             surface.blit(drone.image, drone.rect)
 
         if self.shield_active:
-            shield_radius = max(self.rect.width, self.rect.height) // 2 + 8
+            pulse = abs(math.sin(pygame.time.get_ticks() * 0.008))
+            shield_radius = max(self.rect.width, self.rect.height) // 2 + 8 + int(pulse * 4)
+            ring_color = (
+                settings.COLOR_SHIELD_RING[0],
+                settings.COLOR_SHIELD_RING[1],
+                min(255, settings.COLOR_SHIELD_RING[2] + int(pulse * 60)),
+            )
             pygame.draw.circle(
                 surface,
-                settings.COLOR_SHIELD_RING,
+                ring_color,
                 self.rect.center,
                 shield_radius,
                 2,
+            )
+
+        if self.magnet_active:
+            pulse = abs(math.sin(pygame.time.get_ticks() * 0.012))
+            magnet_radius = 34 + int(pulse * 6)
+            pygame.draw.circle(
+                surface,
+                settings.COLOR_MAGNET,
+                self.rect.center,
+                magnet_radius,
+                1,
             )
 
         if self._blink_visible:

@@ -322,6 +322,10 @@ class Game:
         if self.player.laser_level > 1:
             self.player.downgrade_laser()
             self.player.make_invincible(settings.LASER_HIT_INVINCIBILITY_MS)
+            self._trigger_shake(
+                settings.SCREEN_SHAKE_DURATION_MS,
+                settings.SCREEN_SHAKE_INTENSITY_HURT,
+            )
             Audio.play_hurt()
         else:
             self._damage_player()
@@ -410,9 +414,20 @@ class Game:
             settings.BOMB_SHAKE_DURATION_MS,
             settings.BOMB_SHAKE_INTENSITY,
         )
+        bomb_score = 0
         for enemy in list(self.enemies):
+            bomb_score += getattr(enemy, "score_value", settings.SCORE_PER_HIT)
             self._destroy_enemy(enemy, play_sound=False)
-            self.score += getattr(enemy, "score_value", settings.SCORE_PER_HIT)
+
+        self.score += bomb_score
+        if bomb_score > 0:
+            self._spawn_floating_score(
+                settings.SCREEN_WIDTH // 2,
+                settings.SCREEN_HEIGHT // 2,
+                bomb_score,
+                settings.COLOR_BOMB,
+            )
+            self._show_feedback(f"BOMB! +{bomb_score}", settings.COLOR_BOMB)
 
         for laser in list(self.enemy_lasers):
             laser.kill()
@@ -450,6 +465,7 @@ class Game:
             )
         else:
             points = getattr(enemy, "score_value", settings.SCORE_PER_HIT)
+            points += (self.wave - 1) * settings.WAVE_SCORE_BONUS
             combo_bonus = self._register_combo_kill()
             total = points + combo_bonus
             self.score += total
@@ -657,8 +673,12 @@ class Game:
         score_rect = score_surf.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 10))
         self.game_surface.blit(score_surf, score_rect)
 
+        wave_surf = self.font.render(f"Welle erreicht: {self.wave}", True, settings.COLOR_GRAY)
+        wave_rect = wave_surf.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 38))
+        self.game_surface.blit(wave_surf, wave_rect)
+
         hint = self.font.render("R = Neustart  |  Esc = Beenden", True, settings.COLOR_GRAY)
-        hint_rect = hint.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 50))
+        hint_rect = hint.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 78))
         self.game_surface.blit(hint, hint_rect)
 
     def _draw_title_screen(self) -> None:
@@ -702,15 +722,23 @@ class Game:
         self.game_surface.blit(overlay, (0, 0))
 
         title = self.font_large.render("Pause", True, settings.COLOR_WHITE)
-        title_rect = title.get_rect(center=(settings.SCREEN_WIDTH // 2, 180))
+        title_rect = title.get_rect(center=(settings.SCREEN_WIDTH // 2, 150))
         self.game_surface.blit(title, title_rect)
+
+        stats = self.font.render(
+            f"Score: {self.score}  |  Welle: {self.wave}  |  Leben: {self.lives}",
+            True,
+            settings.COLOR_GRAY,
+        )
+        stats_rect = stats.get_rect(center=(settings.SCREEN_WIDTH // 2, 200))
+        self.game_surface.blit(stats, stats_rect)
 
         options = [
             ("Weiter", "Esc / Enter"),
             ("Neustart", "R"),
             ("Beenden", "Q"),
         ]
-        start_y = 260
+        start_y = 280
         for index, (label, hint) in enumerate(options):
             selected = index == self.pause_selection
             color = settings.COLOR_WHITE if selected else settings.COLOR_GRAY

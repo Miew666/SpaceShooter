@@ -285,20 +285,32 @@ class Game:
         spawn_explosion(cx, cy, self.particles)
         enemy.kill()
 
-    def _handle_collisions(self) -> None:
-        """Kollisionen zwischen Projektilen, Gegnern, Power-Ups und Spieler prüfen."""
-        # Spieler-Projektil trifft Gegner
-        hits = pygame.sprite.groupcollide(self.bullets, self.enemies, True, False)
-        for bullet, enemy_list in hits.items():
-            for enemy in enemy_list:
+    def _score_enemy_hit(self, bullet: pygame.sprite.Sprite) -> None:
+        """Punkte für einen Gegner-Treffer gutschreiben."""
+        if getattr(bullet, "weak", False):
+            self.score += settings.DRONE_SCORE_PER_HIT
+        else:
+            self.score += settings.SCORE_PER_HIT
+
+    def _handle_bullet_enemy_collisions(self) -> None:
+        """Spieler-Projektile gegen Gegner — Plasmastrahl durchdringt mehrere Ziele."""
+        for bullet in list(self.bullets):
+            hit_enemies = pygame.sprite.spritecollide(bullet, self.enemies, False)
+            if not hit_enemies:
+                continue
+
+            for enemy in hit_enemies:
                 cx, cy = enemy.rect.centerx, enemy.rect.centery
                 self._destroy_enemy(enemy)
-                if getattr(bullet, "weak", False):
-                    self.score += settings.DRONE_SCORE_PER_HIT
-                else:
-                    self.score += settings.SCORE_PER_HIT
+                self._score_enemy_hit(bullet)
                 self._try_drop_powerup(cx, cy)
 
+            if not getattr(bullet, "pierce", False):
+                bullet.kill()
+
+    def _handle_collisions(self) -> None:
+        """Kollisionen zwischen Projektilen, Gegnern, Power-Ups und Spieler prüfen."""
+        self._handle_bullet_enemy_collisions()
         # Power-Ups einsammeln
         collected = pygame.sprite.spritecollide(self.player, self.powerups, True)
         for powerup in collected:

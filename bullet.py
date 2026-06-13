@@ -21,6 +21,8 @@ class Bullet(pygame.sprite.Sprite):
         super().__init__()
         self.plasma = plasma
         self.weak = False
+        # Plasmastrahl durchdringt Gegner und fliegt weiter
+        self.pierce = plasma
 
         speed = settings.PLASMA_SPEED if plasma else settings.BULLET_SPEED
         rad = math.radians(angle_deg)
@@ -53,6 +55,7 @@ class Bullet(pygame.sprite.Sprite):
         pygame.sprite.Sprite.__init__(bullet)
         bullet.plasma = False
         bullet.weak = True
+        bullet.pierce = False
         bullet.vx = 0.0
         bullet.vy = -settings.DRONE_BULLET_SPEED
         bullet.image = Assets.drone_laser.copy()

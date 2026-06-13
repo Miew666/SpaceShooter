@@ -69,6 +69,8 @@ class Game:
         self.score = 0
         self.lives = settings.STARTING_LIVES
         self.game_over = False
+        self.paused = False
+        self.pause_selection = 0
         self._last_spawn = pygame.time.get_ticks()
 
         # Start-Horde sofort spawnen
@@ -87,11 +89,46 @@ class Game:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return False
-            if event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_ESCAPE:
-                    return False
-                if event.key == pygame.K_r and self.game_over:
+            if event.type != pygame.KEYDOWN:
+                continue
+
+            if self.game_over:
+                if event.key == pygame.K_r:
                     self._reset_state()
+                elif event.key == pygame.K_ESCAPE:
+                    return False
+                continue
+
+            if self.paused:
+                if event.key == pygame.K_ESCAPE:
+                    self.paused = False
+                elif event.key in (pygame.K_UP, pygame.K_w):
+                    self.pause_selection = (self.pause_selection - 1) % 3
+                elif event.key in (pygame.K_DOWN, pygame.K_s):
+                    self.pause_selection = (self.pause_selection + 1) % 3
+                elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                    if not self._activate_pause_selection():
+                        return False
+                elif event.key == pygame.K_r:
+                    self.paused = False
+                    self._reset_state()
+                elif event.key == pygame.K_q:
+                    return False
+            elif event.key == pygame.K_ESCAPE:
+                self.paused = True
+                self.pause_selection = 0
+
+        return True
+
+    def _activate_pause_selection(self) -> bool:
+        """Ausgewählte Pause-Menü-Option ausführen. False = Spiel beenden."""
+        if self.pause_selection == 0:
+            self.paused = False
+        elif self.pause_selection == 1:
+            self.paused = False
+            self._reset_state()
+        else:
+            return False
         return True
 
     def _damage_player(self) -> None:
@@ -215,7 +252,7 @@ class Game:
 
     def _update(self) -> None:
         """Spielzustand pro Frame aktualisieren."""
-        if self.game_over:
+        if self.paused or self.game_over:
             return
 
         keys = pygame.key.get_pressed()
@@ -291,6 +328,36 @@ class Game:
         rect = text.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2))
         self.game_surface.blit(text, rect)
 
+    def _draw_pause_menu(self) -> None:
+        """Halbtransparentes Overlay mit Pause-Menü."""
+        overlay = pygame.Surface(
+            (settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT), pygame.SRCALPHA
+        )
+        overlay.fill((0, 0, 0, 170))
+        self.game_surface.blit(overlay, (0, 0))
+
+        title = self.font_large.render("Pause", True, settings.COLOR_WHITE)
+        title_rect = title.get_rect(center=(settings.SCREEN_WIDTH // 2, 180))
+        self.game_surface.blit(title, title_rect)
+
+        options = [
+            ("Weiter", "Esc / Enter"),
+            ("Neustart", "R"),
+            ("Beenden", "Q"),
+        ]
+        start_y = 260
+        for index, (label, hint) in enumerate(options):
+            selected = index == self.pause_selection
+            color = settings.COLOR_WHITE if selected else settings.COLOR_GRAY
+            prefix = "> " if selected else "  "
+            text = self.font.render(f"{prefix}{label}  ({hint})", True, color)
+            text_rect = text.get_rect(center=(settings.SCREEN_WIDTH // 2, start_y + index * 40))
+            self.game_surface.blit(text, text_rect)
+
+        hint = self.font.render("Pfeiltasten / W-S zum Navigieren", True, settings.COLOR_GRAY)
+        hint_rect = hint.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT - 60))
+        self.game_surface.blit(hint, hint_rect)
+
     def _draw(self) -> None:
         """Spiel auf virtuelle Surface zeichnen und skaliert auf Vollbild blitten."""
         self.game_surface.fill(settings.COLOR_BLACK)
@@ -301,6 +368,8 @@ class Game:
         self._draw_ui()
         if self.game_over:
             self._draw_game_over()
+        elif self.paused:
+            self._draw_pause_menu()
 
         self.screen.fill(settings.COLOR_BLACK)
         scaled_surface = pygame.transform.scale(

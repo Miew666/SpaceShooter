@@ -103,12 +103,17 @@ DRONE_BULLET_WIDTH = 5
 DRONE_BULLET_HEIGHT = 14
 DRONE_SCORE_PER_HIT = 5
 
-# Gegner
+# Gegner & Wellen
 ENEMY_SPEED = 2
 ENEMY_WIDTH = 48
 ENEMY_HEIGHT = 48
-ENEMY_SPAWN_INTERVAL = 2000  # Zeit zwischen Gegner-Wellen (Millisekunden)
-ENEMIES_PER_WAVE = 4
+ENEMY_SPAWN_INTERVAL = 2000  # Basis-Spawnintervall (ms) — sinkt mit der Welle
+ENEMY_SPAWN_INTERVAL_MIN = 900  # Untergrenze Spawnintervall
+SPAWN_INTERVAL_REDUCTION_PER_WAVE = 80  # Pro Welle schneller spawnen
+ENEMIES_PER_WAVE = 4  # Basis-Gegner pro Spawn
+ENEMIES_PER_WAVE_MAX = 12  # Obergrenze Gegner pro Spawn
+ENEMIES_GROWTH_EVERY_N_WAVES = 2  # Alle N Wellen +1 Gegner
+WAVE_DURATION_MS = 12000  # Alle 12 Sekunden steigt die Wellennummer
 
 # Punkte
 SCORE_PER_HIT = 10

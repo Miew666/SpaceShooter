@@ -74,15 +74,65 @@ class Game:
         self.feedback_message = ""
         self.feedback_until = 0
         self.feedback_color = settings.COLOR_WHITE
+        self.wave = 1
+        self._game_start_time = pygame.time.get_ticks()
         self._last_spawn = pygame.time.get_ticks()
 
         # Start-Horde sofort spawnen
         self._spawn_enemies()
 
+    def _get_spawn_interval(self) -> int:
+        """Spawnintervall abhängig von der aktuellen Welle."""
+        reduction = (self.wave - 1) * settings.SPAWN_INTERVAL_REDUCTION_PER_WAVE
+        return max(
+            settings.ENEMY_SPAWN_INTERVAL_MIN,
+            settings.ENEMY_SPAWN_INTERVAL - reduction,
+        )
+
+    def _get_enemies_per_spawn(self) -> int:
+        """Anzahl Gegner pro Spawn — wächst mit der Welle."""
+        bonus = (self.wave - 1) // settings.ENEMIES_GROWTH_EVERY_N_WAVES
+        return min(settings.ENEMIES_PER_WAVE_MAX, settings.ENEMIES_PER_WAVE + bonus)
+
+    def _pick_enemy_class(self):
+        """Gegnertyp wählen — schwierigere Typen ab höheren Wellen häufiger."""
+        if self.wave >= 6:
+            pool = [
+                ENEMY_TYPES[0],
+                ENEMY_TYPES[1],
+                ENEMY_TYPES[1],
+                ENEMY_TYPES[2],
+                ENEMY_TYPES[2],
+            ]
+        elif self.wave >= 3:
+            pool = [
+                ENEMY_TYPES[0],
+                ENEMY_TYPES[0],
+                ENEMY_TYPES[1],
+                ENEMY_TYPES[2],
+            ]
+        else:
+            pool = [
+                ENEMY_TYPES[0],
+                ENEMY_TYPES[0],
+                ENEMY_TYPES[0],
+                ENEMY_TYPES[1],
+                ENEMY_TYPES[2],
+            ]
+        return random.choice(pool)
+
+    def _update_wave(self) -> None:
+        """Wellennummer anhand der Spielzeit erhöhen."""
+        now = pygame.time.get_ticks()
+        new_wave = 1 + (now - self._game_start_time) // settings.WAVE_DURATION_MS
+        if new_wave > self.wave:
+            self.wave = new_wave
+            self._show_feedback(f"Welle {self.wave}!", settings.COLOR_WHITE)
+
     def _spawn_enemies(self) -> None:
-        """Neue Gegner-Welle mit zufällig gemischten Typen spawnen."""
-        for _ in range(settings.ENEMIES_PER_WAVE):
-            enemy_cls = random.choice(ENEMY_TYPES)
+        """Neue Gegner-Gruppe spawnen — Menge und Typ abhängig von der Welle."""
+        for _ in range(self._get_enemies_per_spawn()):
+            enemy_cls = self._pick_enemy_class()
             enemy = enemy_cls.spawn_at_top()
             self.enemies.add(enemy)
             self.all_sprites.add(enemy)
@@ -304,9 +354,11 @@ class Game:
 
         self.enemy_lasers.update()
 
-        # Spawn-Timer für neue Gegner-Wellen
+        self._update_wave()
+
+        # Spawn-Timer — Intervall sinkt mit steigender Welle
         now = pygame.time.get_ticks()
-        if now - self._last_spawn >= settings.ENEMY_SPAWN_INTERVAL:
+        if now - self._last_spawn >= self._get_spawn_interval():
             self._spawn_enemies()
             self._last_spawn = now
 
@@ -315,6 +367,7 @@ class Game:
     def _draw_ui(self) -> None:
         """Score, Leben und Laser-Stufe oben anzeigen."""
         score_text = self.font.render(f"Score: {self.score}", True, settings.COLOR_WHITE)
+        wave_text = self.font.render(f"Welle: {self.wave}", True, settings.COLOR_WHITE)
         lives_text = self.font.render(f"Leben: {self.lives}", True, settings.COLOR_WHITE)
         laser_text = self.font.render(
             f"Laser: {self.player.laser_level}/{settings.MAX_LASER_LEVEL}",
@@ -337,11 +390,12 @@ class Game:
             settings.COLOR_WHITE,
         )
         self.game_surface.blit(score_text, (10, 10))
+        self.game_surface.blit(wave_text, (10, 36))
         laser_rect = laser_text.get_rect(center=(settings.SCREEN_WIDTH // 2, 22))
         self.game_surface.blit(laser_text, laser_rect)
-        self.game_surface.blit(drone_text, (10, 36))
+        self.game_surface.blit(drone_text, (10, 62))
         if status_parts:
-            self.game_surface.blit(status_text, (10, 58))
+            self.game_surface.blit(status_text, (10, 88))
         self.game_surface.blit(
             lives_text,
             (settings.SCREEN_WIDTH - lives_text.get_width() - 10, 10),

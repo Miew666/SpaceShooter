@@ -145,6 +145,11 @@ class Game:
             )
         return bonus
 
+    def _reset_combo(self) -> None:
+        """Combo-Kette nach Spieler-Treffer zurücksetzen."""
+        self._combo_count = 0
+        self._last_kill_time = 0
+
     def _toggle_fullscreen(self) -> None:
         """Zwischen Vollbild und Fenstermodus wechseln (F11)."""
         self.is_fullscreen = not self.is_fullscreen
@@ -308,6 +313,7 @@ class Game:
 
     def _damage_player(self) -> None:
         """Spieler verliert ein Leben (nur bei Laser-Stufe 1)."""
+        self._reset_combo()
         self.lives -= 1
         self.player.make_invincible()
         self._trigger_shake(
@@ -322,6 +328,7 @@ class Game:
 
     def _hit_player(self) -> None:
         """Spieler wird getroffen — Laser-Stufe senken oder Leben verlieren."""
+        self._reset_combo()
         if self.player.laser_level > 1:
             self.player.downgrade_laser()
             self.player.make_invincible(settings.LASER_HIT_INVINCIBILITY_MS)

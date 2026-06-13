@@ -27,6 +27,7 @@ class Player(pygame.sprite.Sprite):
         self.invincible_until = 0
         self._blink_visible = True
         self._blink_timer = 0
+        self._tilt_angle = 0.0
 
     @property
     def is_invincible(self) -> bool:
@@ -127,6 +128,15 @@ class Player(pygame.sprite.Sprite):
         if down:
             self.rect.y += settings.PLAYER_SPEED
 
+        if left and not right:
+            self._tilt_angle = max(-15.0, self._tilt_angle - 1.5)
+        elif right and not left:
+            self._tilt_angle = min(15.0, self._tilt_angle + 1.5)
+        else:
+            self._tilt_angle *= 0.85
+            if abs(self._tilt_angle) < 0.3:
+                self._tilt_angle = 0.0
+
         self.rect.left = max(0, self.rect.left)
         self.rect.right = min(settings.SCREEN_WIDTH, self.rect.right)
         self.rect.top = max(0, self.rect.top)
@@ -188,4 +198,9 @@ class Player(pygame.sprite.Sprite):
             )
 
         if self._blink_visible:
-            surface.blit(self.image, self.rect)
+            if abs(self._tilt_angle) > 0.5:
+                rotated = pygame.transform.rotate(self.image, self._tilt_angle)
+                draw_rect = rotated.get_rect(center=self.rect.center)
+                surface.blit(rotated, draw_rect)
+            else:
+                surface.blit(self.image, self.rect)

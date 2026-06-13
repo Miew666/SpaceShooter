@@ -47,6 +47,7 @@ PLAYER_SPEED = 5
 PLAYER_WIDTH = 48
 PLAYER_HEIGHT = 48
 STARTING_LIVES = 3
+EXTRA_LIFE_SCORE = 5000  # Alle N Punkte ein Extraleben
 INVINCIBILITY_MS = 1500  # Unverwundbarkeit nach Treffer (Millisekunden)
 START_GRACE_MS = 2500  # Kurze Unverwundbarkeit nach Spielstart
 
@@ -145,6 +146,7 @@ SCATTER_SCORE_PER_HIT = 12
 
 # Gegner-Limit
 MAX_ENEMIES_ON_SCREEN = 18
+MAX_ENEMY_LASERS = 40
 
 # Elite-Gegner (2 Treffer, ab Welle 4)
 ELITE_MIN_WAVE = 4

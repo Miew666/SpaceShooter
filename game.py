@@ -11,7 +11,7 @@ from assets import Assets
 from audio import Audio
 from enemy import ENEMY_TYPES, BossEnemy, ScatterEnemy, SniperEnemy
 from floating_score import FloatingScore
-from highscore import load_highscore, save_highscore
+from highscore import load_highscore, load_stats, save_highscore
 from player import Player
 from particle import spawn_explosion, spawn_engine_trail, spawn_hit_spark, spawn_pickup_spark
 from powerup import PowerUp, PowerUpType
@@ -46,7 +46,7 @@ class Game:
         self.clock = pygame.time.Clock()
         self.font = pygame.font.SysFont(None, 28)
         self.font_large = pygame.font.SysFont(None, 48)
-        self.highscore = load_highscore()
+        self.highscore, self.best_wave = load_stats()
         self._ui_cache: dict[str, tuple[str, pygame.Surface]] = {}
         self.show_title = True
 
@@ -96,6 +96,7 @@ class Game:
         self._flash_color = settings.BOMB_FLASH_COLOR
         self._combo_count = 0
         self._last_kill_time = 0
+        self._next_extra_life_at = settings.EXTRA_LIFE_SCORE
 
         if spawn_enemies:
             self._spawn_enemies()
@@ -396,7 +397,7 @@ class Game:
         Audio.play_hurt()
         if self.lives <= 0:
             self.game_over = True
-            self.highscore = save_highscore(self.score)
+            self.highscore, self.best_wave = save_highscore(self.score, self.wave)
             Audio.play_game_over()
 
     def _hit_player(self) -> None:
@@ -476,9 +477,23 @@ class Game:
         else:
             Audio.play_powerup()
 
+    def _add_score(self, points: int) -> None:
+        """Punkte gutschreiben und Extraleben prüfen."""
+        if points <= 0:
+            return
+        self.score += points
+        self._check_extra_life()
+
+    def _check_extra_life(self) -> None:
+        """Extraleben bei Erreichen der Punkteschwelle."""
+        while self.score >= self._next_extra_life_at:
+            self.lives += 1
+            self._next_extra_life_at += settings.EXTRA_LIFE_SCORE
+            self._show_feedback("Extra Leben!", settings.COLOR_PLAYER)
+
     def _grant_max_bonus(self) -> None:
         """Bonuspunkte und MAX-Hinweis, wenn Power-Up nichts mehr bewirkt."""
-        self.score += settings.POWERUP_MAX_BONUS_SCORE
+        self._add_score(settings.POWERUP_MAX_BONUS_SCORE)
         self._show_feedback(
             f"MAX! +{settings.POWERUP_MAX_BONUS_SCORE}",
             settings.COLOR_MAGNET,
@@ -502,7 +517,7 @@ class Game:
             bomb_score += getattr(enemy, "score_value", settings.SCORE_PER_HIT)
             self._destroy_enemy(enemy, play_sound=False)
 
-        self.score += bomb_score
+        self._add_score(bomb_score)
         if bomb_score > 0:
             self._spawn_floating_score(
                 settings.SCREEN_WIDTH // 2,
@@ -559,7 +574,7 @@ class Game:
         """Punkte für einen Gegner-Treffer gutschreiben."""
         if getattr(bullet, "weak", False):
             points = settings.DRONE_SCORE_PER_HIT
-            self.score += points
+            self._add_score(points)
             self._spawn_floating_score(
                 enemy.rect.centerx, enemy.rect.centery, points, settings.COLOR_DRONE
             )
@@ -568,7 +583,7 @@ class Game:
             points += (self.wave - 1) * settings.WAVE_SCORE_BONUS
             combo_bonus = self._register_combo_kill()
             total = points + combo_bonus
-            self.score += total
+            self._add_score(total)
             self._spawn_floating_score(
                 enemy.rect.centerx,
                 enemy.rect.centery,
@@ -689,6 +704,8 @@ class Game:
 
         # Gegner schießen lassen (jeder Typ mit eigenem Verhalten)
         for enemy in self.enemies:
+            if len(self.enemy_lasers) >= settings.MAX_ENEMY_LASERS:
+                break
             enemy.try_shoot(self.enemy_lasers, self.player)
 
         self.enemy_lasers.update()
@@ -731,7 +748,10 @@ class Game:
             "wave", f"Welle: {self.wave}", self.font, settings.COLOR_WHITE
         )
         hs_text = self._render_text(
-            "highscore", f"Rekord: {self.highscore}", self.font, settings.COLOR_GRAY
+            "highscore",
+            f"Rekord: {self.highscore}  |  Beste Welle: {self.best_wave}",
+            self.font,
+            settings.COLOR_GRAY,
         )
         laser_text = self._render_text(
             "laser",
@@ -903,7 +923,7 @@ class Game:
             self.game_surface.blit(text, rect)
 
         start = self.font.render(
-            f"Enter — Starten   |   Rekord: {self.highscore}",
+            f"Enter — Starten   |   Rekord: {self.highscore}   Welle: {self.best_wave}",
             True,
             settings.COLOR_WHITE,
         )

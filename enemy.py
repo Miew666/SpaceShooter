@@ -162,4 +162,33 @@ class ScatterEnemy(Enemy):
         return [ScatterOrb.with_angle(origin_x, origin_y, angle) for angle in angles]
 
 
+class BossEnemy(Enemy):
+    """Schwerer Boss — alle 10 Wellen, viel HP, Doppelschuss."""
+
+    score_value = settings.BOSS_SCORE
+    shoot_interval_ms = settings.BOSS_SHOOT_MS
+    shoot_jitter_ms = 150
+
+    def __init__(self, x: int, y: int, speed: float | None = None):
+        boss_sprite = pygame.transform.scale(
+            Assets.enemy_scatter,
+            (settings.BOSS_WIDTH, settings.BOSS_HEIGHT),
+        )
+        super().__init__(x, y, boss_sprite, speed=speed or settings.BOSS_SPEED)
+        self.is_boss = True
+        self.is_elite = False
+        self.hp = settings.BOSS_HP
+        self.max_hp = settings.BOSS_HP
+        tint = pygame.Surface(self.image.get_size(), pygame.SRCALPHA)
+        tint.fill((*settings.COLOR_BOSS, 90))
+        self.image.blit(tint, (0, 0))
+
+    def _create_projectiles(self, player: pygame.sprite.Sprite) -> list:
+        origin_y = self.rect.bottom
+        offset = self.rect.width // 4
+        left = GruntLaser.from_enemy(self.rect.centerx - offset, origin_y)
+        right = GruntLaser.from_enemy(self.rect.centerx + offset, origin_y)
+        return [left, right]
+
+
 ENEMY_TYPES = [GruntEnemy, SniperEnemy, ScatterEnemy]

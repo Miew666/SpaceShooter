@@ -114,3 +114,22 @@ def spawn_engine_trail(x: int, y: int, particles: pygame.sprite.Group) -> None:
     )
     particle.vy = abs(particle.vy)
     particles.add(particle)
+
+
+def spawn_pickup_spark(
+    x: int, y: int, particles: pygame.sprite.Group, powerup_type: str
+) -> None:
+    """Funken beim Einsammeln eines Power-Ups."""
+    colors = settings.POWERUP_PICKUP_COLORS.get(
+        powerup_type, settings.POWERUP_PICKUP_COLORS["laser"]
+    )
+    for _ in range(6):
+        particle = Particle(
+            x + random.randint(-10, 10),
+            y + random.randint(-10, 10),
+            colors=colors,
+            lifetime_ms=350,
+            size_range=(3, 6),
+            speed_range=(1.5, 4.0),
+        )
+        particles.add(particle)

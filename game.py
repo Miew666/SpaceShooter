@@ -9,11 +9,11 @@ import pygame
 import settings
 from assets import Assets
 from audio import Audio
-from enemy import ENEMY_TYPES, ScatterEnemy, SniperEnemy
+from enemy import ENEMY_TYPES, BossEnemy, ScatterEnemy, SniperEnemy
 from floating_score import FloatingScore
 from highscore import load_highscore, save_highscore
 from player import Player
-from particle import spawn_explosion, spawn_engine_trail, spawn_hit_spark
+from particle import spawn_explosion, spawn_engine_trail, spawn_hit_spark, spawn_pickup_spark
 from powerup import PowerUp, PowerUpType
 from starfield import Starfield
 
@@ -218,13 +218,36 @@ class Game:
         if new_wave > self.wave:
             self.wave = new_wave
             if self.wave in (5, 10, 15, 20):
-                self._show_feedback(
-                    f"Welle {self.wave} — Halte durch!",
-                    settings.COLOR_MAGNET,
-                )
+                if self.wave % settings.BOSS_WAVE_INTERVAL != 0:
+                    self._show_feedback(
+                        f"Welle {self.wave} — Halte durch!",
+                        settings.COLOR_MAGNET,
+                    )
             else:
                 self._show_feedback(f"Welle {self.wave}!", settings.COLOR_WHITE)
             Audio.play_wave()
+            if self.wave % settings.BOSS_WAVE_INTERVAL == 0:
+                self._spawn_boss()
+
+    def _spawn_boss(self) -> None:
+        """Boss-Gegner in der Bildschirmmitte spawnen."""
+        if len(self.enemies) >= settings.MAX_ENEMIES_ON_SCREEN:
+            return
+        x = settings.SCREEN_WIDTH // 2 - settings.BOSS_WIDTH // 2
+        boss = BossEnemy.spawn_at_top(
+            speed=settings.BOSS_SPEED, x=x, y=-settings.BOSS_HEIGHT
+        )
+        self._scale_enemy_for_wave(boss)
+        boss.shoot_interval = max(
+            settings.ENEMY_SHOOT_INTERVAL_FLOOR,
+            int(settings.BOSS_SHOOT_MS * max(
+                settings.ENEMY_SHOOT_SCALE_MIN,
+                1.0 - (self.wave - 1) * settings.ENEMY_SHOOT_SCALE_PER_WAVE,
+            )),
+        )
+        self.enemies.add(boss)
+        self._show_feedback(f"Welle {self.wave} — BOSS!", settings.COLOR_BOMB)
+        self._trigger_shake(300, 6)
 
     def _compute_spawn_layout(self, count: int) -> list[tuple[int, int]]:
         """X/Y-Positionen für Spawn-Formationen berechnen."""
@@ -500,6 +523,9 @@ class Game:
         cx, cy = enemy.rect.centerx, enemy.rect.centery
         spawn_explosion(cx, cy, self.particles)
         self.kills += 1
+        if getattr(enemy, "is_boss", False):
+            self._show_feedback("BOSS besiegt!", settings.COLOR_BOMB)
+            self._trigger_shake(350, 8)
         enemy.kill()
         self._check_kill_milestones()
         if play_sound:
@@ -582,6 +608,12 @@ class Game:
         # Power-Ups einsammeln
         collected = pygame.sprite.spritecollide(self.player, self.powerups, True)
         for powerup in collected:
+            spawn_pickup_spark(
+                powerup.rect.centerx,
+                powerup.rect.centery,
+                self.particles,
+                powerup.type,
+            )
             self._apply_powerup(powerup)
 
         if not self.player.is_invincible:
@@ -629,6 +661,10 @@ class Game:
                 pygame.K_RIGHT,
                 pygame.K_UP,
                 pygame.K_DOWN,
+                pygame.K_a,
+                pygame.K_d,
+                pygame.K_w,
+                pygame.K_s,
             )
         ):
             if random.random() < settings.ENGINE_TRAIL_CHANCE:
@@ -642,6 +678,9 @@ class Game:
             new_bullets = self.player.shoot(self.bullets)
             if new_bullets:
                 Audio.play_shoot()
+
+        for drone in self.player.drones:
+            drone.try_autoshoot(self.bullets)
 
         self.bullets.update()
         self.enemies.update()
@@ -726,6 +765,7 @@ class Game:
                 center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT - 30)
             )
             self.game_surface.blit(combo_text, combo_rect)
+            self._draw_combo_timer()
 
         self.game_surface.blit(score_text, (10, 10))
         self.game_surface.blit(wave_text, (10, 36))
@@ -775,6 +815,24 @@ class Game:
                 settings.WAVE_PROGRESS_BAR_HEIGHT,
             )
             pygame.draw.rect(self.game_surface, settings.COLOR_PLAYER, fill_rect)
+
+    def _draw_combo_timer(self) -> None:
+        """Verbleibende Combo-Zeit als schmaler Balken."""
+        remaining = settings.COMBO_WINDOW_MS - (
+            pygame.time.get_ticks() - self._last_kill_time
+        )
+        if remaining <= 0:
+            return
+        ratio = remaining / settings.COMBO_WINDOW_MS
+        bar_width = 80
+        bar_x = settings.SCREEN_WIDTH // 2 - bar_width // 2
+        bar_y = settings.SCREEN_HEIGHT - 14
+        pygame.draw.rect(self.game_surface, (40, 40, 50), (bar_x, bar_y, bar_width, 3))
+        pygame.draw.rect(
+            self.game_surface,
+            settings.COLOR_MAGNET,
+            (bar_x, bar_y, int(bar_width * ratio), 3),
+        )
 
     def _draw_feedback(self) -> None:
         """Kurz eingeblendeten MAX-/Bonus-Hinweis zeichnen."""
@@ -828,19 +886,20 @@ class Game:
         self.game_surface.blit(overlay, (0, 0))
 
         title = self.font_large.render("Space Shooter", True, settings.COLOR_PLAYER_ACCENT)
-        title_rect = title.get_rect(center=(settings.SCREEN_WIDTH // 2, 200))
+        pulse = abs(math.sin(pygame.time.get_ticks() * 0.003))
+        title_y = 200 + int(pulse * 6)
+        title_rect = title.get_rect(center=(settings.SCREEN_WIDTH // 2, title_y))
         self.game_surface.blit(title, title_rect)
 
         lines = [
-            "Pfeiltasten — Bewegen",
+            "Pfeiltasten / WASD — Bewegen",
             "Leertaste — Schießen",
-            "Esc — Pause",
-            "M — Ton an/aus",
-            "F11 — Vollbild",
+            "Esc — Pause  |  M — Ton  |  F11 — Vollbild",
+            "Alle 10 Wellen erscheint ein Boss!",
         ]
         for i, line in enumerate(lines):
             text = self.font.render(line, True, settings.COLOR_GRAY)
-            rect = text.get_rect(center=(settings.SCREEN_WIDTH // 2, 290 + i * 32))
+            rect = text.get_rect(center=(settings.SCREEN_WIDTH // 2, 280 + i * 32))
             self.game_surface.blit(text, rect)
 
         start = self.font.render(
@@ -904,19 +963,30 @@ class Game:
                 pygame.draw.rect(
                     self.game_surface, settings.COLOR_MAGNET, enemy.rect, 2
                 )
-                if enemy.hp < enemy.max_hp:
-                    bar_w = enemy.rect.width
-                    ratio = enemy.hp / enemy.max_hp
-                    bar_x = enemy.rect.left
-                    bar_y = enemy.rect.top - 6
+            elif getattr(enemy, "is_boss", False):
+                pygame.draw.rect(
+                    self.game_surface, settings.COLOR_BOSS, enemy.rect, 3
+                )
+
+            if enemy.max_hp > 1:
+                bar_w = enemy.rect.width
+                ratio = max(0, enemy.hp / enemy.max_hp)
+                bar_x = enemy.rect.left
+                bar_y = enemy.rect.top - 6
+                bar_color = (
+                    settings.COLOR_BOSS
+                    if getattr(enemy, "is_boss", False)
+                    else settings.COLOR_MAGNET
+                )
+                pygame.draw.rect(
+                    self.game_surface,
+                    (40, 40, 50),
+                    (bar_x, bar_y, bar_w, 4),
+                )
+                if ratio > 0:
                     pygame.draw.rect(
                         self.game_surface,
-                        (40, 40, 50),
-                        (bar_x, bar_y, bar_w, 4),
-                    )
-                    pygame.draw.rect(
-                        self.game_surface,
-                        settings.COLOR_MAGNET,
+                        bar_color,
                         (bar_x, bar_y, int(bar_w * ratio), 4),
                     )
 
@@ -975,6 +1045,23 @@ class Game:
                 self.game_surface.blit(glow, glow_rect)
             self.game_surface.blit(bullet.image, bullet.rect)
 
+    def _draw_enemy_lasers(self) -> None:
+        """Gegner-Projektile mit Leuchteffekt zeichnen."""
+        for laser in self.enemy_lasers:
+            glow = pygame.Surface(
+                (laser.rect.width + 6, laser.rect.height + 6),
+                pygame.SRCALPHA,
+            )
+            glow_color = getattr(laser, "glow_color", settings.COLOR_GRUNT_LASER)
+            pygame.draw.ellipse(
+                glow,
+                (*glow_color, 50),
+                glow.get_rect(),
+            )
+            glow_rect = glow.get_rect(center=laser.rect.center)
+            self.game_surface.blit(glow, glow_rect)
+            self.game_surface.blit(laser.image, laser.rect)
+
     def _draw_powerups(self) -> None:
         """Power-Ups mit leichtem Puls-Effekt zeichnen."""
         if self.player.magnet_active:
@@ -1012,7 +1099,7 @@ class Game:
         self._draw_telegraphs()
         self._draw_enemies()
         self._draw_powerups()
-        self.enemy_lasers.draw(self.game_surface)
+        self._draw_enemy_lasers()
         self._draw_bullets()
         self.particles.draw(self.game_surface)
         self.floating_scores.draw(self.game_surface)

@@ -16,6 +16,7 @@ class EnemyProjectile(pygame.sprite.Sprite):
         self.vx = vx
         self.vy = vy
         self.image = image
+        self.glow_color = settings.COLOR_GRUNT_LASER
         self.rect = self.image.get_rect(center=(x, y))
 
     def update(self) -> None:
@@ -58,7 +59,9 @@ class SniperBeam(EnemyProjectile):
             vy = dy / length * settings.SNIPER_BEAM_SPEED
 
         image = Assets.rotated_sniper_beam(vx, vy)
-        return cls(origin_x, origin_y, vx, vy, image)
+        projectile = cls(origin_x, origin_y, vx, vy, image)
+        projectile.glow_color = settings.COLOR_SNIPER_BEAM
+        return projectile
 
 
 class ScatterOrb(EnemyProjectile):
@@ -70,4 +73,6 @@ class ScatterOrb(EnemyProjectile):
         rad = math.radians(angle_deg)
         vx = settings.SCATTER_ORB_SPEED * math.sin(rad)
         vy = settings.SCATTER_ORB_SPEED * math.cos(rad)
-        return cls(x, y, vx, vy, Assets.scatter_orb.copy())
+        projectile = cls(x, y, vx, vy, Assets.scatter_orb.copy())
+        projectile.glow_color = settings.COLOR_SCATTER_ORB
+        return projectile

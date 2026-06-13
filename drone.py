@@ -23,6 +23,7 @@ class Drone(pygame.sprite.Sprite):
         self.offset_x, self.offset_y = self._SLOT_OFFSETS[slot]
         self.image = Assets.drone_ship.copy()
         self.rect = self.image.get_rect(center=player.rect.center)
+        self._last_shot = 0
         self._sync_position()
 
     def _sync_position(self) -> None:
@@ -45,3 +46,11 @@ class Drone(pygame.sprite.Sprite):
         bullet = Bullet.weak(self.rect.centerx, self.rect.top)
         bullet_group.add(bullet)
         return bullet
+
+    def try_autoshoot(self, bullet_group: pygame.sprite.Group) -> Bullet | None:
+        """Eigenständig feuern — unabhängig vom Spieler-Schuss."""
+        now = pygame.time.get_ticks()
+        if now - self._last_shot < settings.DRONE_SHOOT_MS:
+            return None
+        self._last_shot = now
+        return self.shoot(bullet_group)

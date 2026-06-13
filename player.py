@@ -112,14 +112,19 @@ class Player(pygame.sprite.Sprite):
         return [Bullet.plasma_beam(cx, top)]
 
     def update(self, keys: pygame.key.ScancodeWrapper) -> None:
-        """Bewegung per Pfeiltasten; Position an Bildschirmränder clampen."""
-        if keys[pygame.K_LEFT]:
+        """Bewegung per Pfeiltasten oder WASD; Position an Bildschirmränder clampen."""
+        left = keys[pygame.K_LEFT] or keys[pygame.K_a]
+        right = keys[pygame.K_RIGHT] or keys[pygame.K_d]
+        up = keys[pygame.K_UP] or keys[pygame.K_w]
+        down = keys[pygame.K_DOWN] or keys[pygame.K_s]
+
+        if left:
             self.rect.x -= settings.PLAYER_SPEED
-        if keys[pygame.K_RIGHT]:
+        if right:
             self.rect.x += settings.PLAYER_SPEED
-        if keys[pygame.K_UP]:
+        if up:
             self.rect.y -= settings.PLAYER_SPEED
-        if keys[pygame.K_DOWN]:
+        if down:
             self.rect.y += settings.PLAYER_SPEED
 
         self.rect.left = max(0, self.rect.left)
@@ -146,11 +151,6 @@ class Player(pygame.sprite.Sprite):
         bullets = self._create_bullets_for_level()
         for bullet in bullets:
             bullet_group.add(bullet)
-
-        for drone in self.drones:
-            drone_bullet = drone.shoot(bullet_group)
-            if drone_bullet is not None:
-                bullets.append(drone_bullet)
 
         self._last_shot = now
         return bullets

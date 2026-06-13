@@ -217,10 +217,14 @@ class Game:
         new_wave = 1 + (now - self._game_start_time) // settings.WAVE_DURATION_MS
         if new_wave > self.wave:
             self.wave = new_wave
-            self._show_feedback(f"Welle {self.wave}!", settings.COLOR_WHITE)
-            Audio.play_wave()
             if self.wave in (5, 10, 15, 20):
-                self._show_feedback(f"Welle {self.wave} — Halte durch!", settings.COLOR_MAGNET)
+                self._show_feedback(
+                    f"Welle {self.wave} — Halte durch!",
+                    settings.COLOR_MAGNET,
+                )
+            else:
+                self._show_feedback(f"Welle {self.wave}!", settings.COLOR_WHITE)
+            Audio.play_wave()
 
     def _compute_spawn_layout(self, count: int) -> list[tuple[int, int]]:
         """X/Y-Positionen für Spawn-Formationen berechnen."""

@@ -219,6 +219,8 @@ class Game:
             self.wave = new_wave
             self._show_feedback(f"Welle {self.wave}!", settings.COLOR_WHITE)
             Audio.play_wave()
+            if self.wave in (5, 10, 15, 20):
+                self._show_feedback(f"Welle {self.wave} — Halte durch!", settings.COLOR_MAGNET)
 
     def _compute_spawn_layout(self, count: int) -> list[tuple[int, int]]:
         """X/Y-Positionen für Spawn-Formationen berechnen."""
@@ -493,9 +495,23 @@ class Game:
         """Gegner zerstören und Partikel-Explosion an seiner Position auslösen."""
         cx, cy = enemy.rect.centerx, enemy.rect.centery
         spawn_explosion(cx, cy, self.particles)
+        self.kills += 1
         enemy.kill()
+        self._check_kill_milestones()
         if play_sound:
             Audio.play_explosion()
+
+    def _check_kill_milestones(self) -> None:
+        """Feedback bei Abschuss-Meilensteinen."""
+        milestones = {
+            25: "25 Abschüsse!",
+            50: "50 Abschüsse!",
+            100: "Centurion!",
+            200: "Ass!",
+        }
+        message = milestones.get(self.kills)
+        if message:
+            self._show_feedback(message, settings.COLOR_DRONE)
 
     def _spawn_floating_score(
         self, x: int, y: int, points: int, color: tuple[int, int, int] | None = None
@@ -537,7 +553,6 @@ class Game:
         cx, cy = enemy.rect.centerx, enemy.rect.centery
         destroyed = enemy.take_damage(1)
         if destroyed:
-            self.kills += 1
             self._destroy_enemy(enemy)
             self._score_enemy_hit(enemy, bullet)
             self._try_drop_powerup(cx, cy)
@@ -845,7 +860,7 @@ class Game:
         self.game_surface.blit(title, title_rect)
 
         stats = self.font.render(
-            f"Score: {self.score}  |  Welle: {self.wave}  |  Leben: {self.lives}",
+            f"Score: {self.score}  |  Welle: {self.wave}  |  Kills: {self.kills}",
             True,
             settings.COLOR_GRAY,
         )
@@ -958,6 +973,9 @@ class Game:
 
     def _draw_powerups(self) -> None:
         """Power-Ups mit leichtem Puls-Effekt zeichnen."""
+        if self.player.magnet_active:
+            self._draw_magnet_lines()
+
         ticks = pygame.time.get_ticks()
         for powerup in self.powerups:
             pulse = 1.0 + 0.06 * abs(math.sin(ticks * 0.008 + powerup.rect.x))
@@ -966,6 +984,22 @@ class Game:
             image = pygame.transform.scale(powerup.image, (width, height))
             draw_rect = image.get_rect(center=powerup.rect.center)
             self.game_surface.blit(image, draw_rect)
+
+    def _draw_magnet_lines(self) -> None:
+        """Magnetfeld-Linien zu nahen Power-Ups."""
+        player_center = self.player.rect.center
+        for powerup in self.powerups:
+            dx = player_center[0] - powerup.rect.centerx
+            dy = player_center[1] - powerup.rect.centery
+            if math.hypot(dx, dy) > settings.MAGNET_RANGE:
+                continue
+            pygame.draw.line(
+                self.game_surface,
+                (255, 215, 80),
+                player_center,
+                powerup.rect.center,
+                1,
+            )
 
     def _draw(self) -> None:
         """Spiel auf virtuelle Surface zeichnen und skaliert auf Vollbild blitten."""

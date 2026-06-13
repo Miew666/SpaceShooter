@@ -9,11 +9,11 @@ import pygame
 import settings
 from assets import Assets
 from audio import Audio
-from enemy import ENEMY_TYPES
+from enemy import ENEMY_TYPES, ScatterEnemy, SniperEnemy
 from floating_score import FloatingScore
 from highscore import load_highscore, save_highscore
 from player import Player
-from particle import spawn_explosion
+from particle import spawn_explosion, spawn_engine_trail, spawn_hit_spark
 from powerup import PowerUp, PowerUpType
 from starfield import Starfield
 
@@ -78,6 +78,7 @@ class Game:
         self.enemies = pygame.sprite.Group()
 
         self.score = 0
+        self.kills = 0
         self.lives = settings.STARTING_LIVES
         self.game_over = False
         self.paused = False
@@ -217,6 +218,47 @@ class Game:
         if new_wave > self.wave:
             self.wave = new_wave
             self._show_feedback(f"Welle {self.wave}!", settings.COLOR_WHITE)
+            Audio.play_wave()
+
+    def _compute_spawn_layout(self, count: int) -> list[tuple[int, int]]:
+        """X/Y-Positionen für Spawn-Formationen berechnen."""
+        margin = 40
+        usable = settings.SCREEN_WIDTH - settings.ENEMY_WIDTH - 2 * margin
+        formation = random.choice(["line", "v", "random"])
+
+        if count <= 1 or formation == "random":
+            return [
+                (
+                    random.randint(margin, margin + max(0, usable)),
+                    -settings.ENEMY_HEIGHT - random.randint(0, 40),
+                )
+                for _ in range(count)
+            ]
+
+        if formation == "line":
+            spacing = min(settings.ENEMY_WIDTH + 16, usable // max(1, count - 1))
+            total_width = spacing * (count - 1)
+            start_x = (settings.SCREEN_WIDTH - total_width) // 2
+            return [
+                (start_x + index * spacing, -settings.ENEMY_HEIGHT)
+                for index in range(count)
+            ]
+
+        center_x = settings.SCREEN_WIDTH // 2 - settings.ENEMY_WIDTH // 2
+        positions = []
+        for index in range(count):
+            spread = int((index - (count - 1) / 2) * 58)
+            x = max(margin, min(margin + usable, center_x + spread))
+            depth = abs(index - (count - 1) // 2) * 28
+            positions.append((x, -settings.ENEMY_HEIGHT - depth))
+        return positions
+
+    def _maybe_make_elite(self, enemy) -> None:
+        """Mit steigender Welle Elite-Gegner spawnen."""
+        if self.wave < settings.ELITE_MIN_WAVE:
+            return
+        if random.random() < settings.ELITE_SPAWN_CHANCE:
+            enemy.make_elite()
 
     def _scale_enemy_for_wave(self, enemy) -> None:
         """Gegner an aktuelle Welle anpassen — schneller und feuern öfter."""
@@ -239,10 +281,12 @@ class Game:
             settings.MAX_ENEMIES_ON_SCREEN - len(self.enemies),
         )
         speed = self._enemy_speed_for_wave()
-        for _ in range(count):
+        layout = self._compute_spawn_layout(count)
+        for x, y in layout:
             enemy_cls = self._pick_enemy_class()
-            enemy = enemy_cls.spawn_at_top(speed=speed)
+            enemy = enemy_cls.spawn_at_top(speed=speed, x=x, y=y)
             self._scale_enemy_for_wave(enemy)
+            self._maybe_make_elite(enemy)
             self.enemies.add(enemy)
 
     def _handle_events(self) -> bool:
@@ -486,6 +530,20 @@ class Game:
                 settings.COLOR_MAGNET if combo_bonus else settings.COLOR_WHITE,
             )
 
+    def _hit_enemy(
+        self, enemy: pygame.sprite.Sprite, bullet: pygame.sprite.Sprite
+    ) -> None:
+        """Gegner beschädigen — bei 0 HP zerstören und Punkte vergeben."""
+        cx, cy = enemy.rect.centerx, enemy.rect.centery
+        destroyed = enemy.take_damage(1)
+        if destroyed:
+            self.kills += 1
+            self._destroy_enemy(enemy)
+            self._score_enemy_hit(enemy, bullet)
+            self._try_drop_powerup(cx, cy)
+        else:
+            spawn_hit_spark(cx, cy, self.particles)
+
     def _handle_bullet_enemy_collisions(self) -> None:
         """Spieler-Projektile gegen Gegner — Plasmastrahl durchdringt mehrere Ziele."""
         for bullet in list(self.bullets):
@@ -494,10 +552,7 @@ class Game:
                 continue
 
             for enemy in hit_enemies:
-                cx, cy = enemy.rect.centerx, enemy.rect.centery
-                self._destroy_enemy(enemy)
-                self._score_enemy_hit(enemy, bullet)
-                self._try_drop_powerup(cx, cy)
+                self._hit_enemy(enemy, bullet)
 
             if not getattr(bullet, "pierce", False):
                 bullet.kill()
@@ -547,6 +602,22 @@ class Game:
 
         keys = pygame.key.get_pressed()
         self.player.update(keys)
+
+        if any(
+            keys[key]
+            for key in (
+                pygame.K_LEFT,
+                pygame.K_RIGHT,
+                pygame.K_UP,
+                pygame.K_DOWN,
+            )
+        ):
+            if random.random() < settings.ENGINE_TRAIL_CHANCE:
+                spawn_engine_trail(
+                    self.player.rect.centerx,
+                    self.player.rect.bottom,
+                    self.particles,
+                )
 
         if keys[pygame.K_SPACE]:
             new_bullets = self.player.shoot(self.bullets)
@@ -721,8 +792,12 @@ class Game:
         wave_rect = wave_surf.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 38))
         self.game_surface.blit(wave_surf, wave_rect)
 
+        kills_surf = self.font.render(f"Abschüsse: {self.kills}", True, settings.COLOR_GRAY)
+        kills_rect = kills_surf.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 66))
+        self.game_surface.blit(kills_surf, kills_rect)
+
         hint = self.font.render("R = Neustart  |  Esc = Beenden", True, settings.COLOR_GRAY)
-        hint_rect = hint.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 78))
+        hint_rect = hint.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 106))
         self.game_surface.blit(hint, hint_rect)
 
     def _draw_title_screen(self) -> None:
@@ -795,6 +870,92 @@ class Game:
         hint_rect = hint.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT - 60))
         self.game_surface.blit(hint, hint_rect)
 
+    def _draw_enemies(self) -> None:
+        """Gegner mit Elite-Rahmen und Treffer-Blitz zeichnen."""
+        now = pygame.time.get_ticks()
+        for enemy in self.enemies:
+            if now < enemy._hit_flash_until:
+                flash = enemy.image.copy()
+                flash.fill((80, 80, 80), special_flags=pygame.BLEND_RGBA_ADD)
+                self.game_surface.blit(flash, enemy.rect)
+            else:
+                self.game_surface.blit(enemy.image, enemy.rect)
+
+            if enemy.is_elite:
+                pygame.draw.rect(
+                    self.game_surface, settings.COLOR_MAGNET, enemy.rect, 2
+                )
+                if enemy.hp < enemy.max_hp:
+                    bar_w = enemy.rect.width
+                    ratio = enemy.hp / enemy.max_hp
+                    bar_x = enemy.rect.left
+                    bar_y = enemy.rect.top - 6
+                    pygame.draw.rect(
+                        self.game_surface,
+                        (40, 40, 50),
+                        (bar_x, bar_y, bar_w, 4),
+                    )
+                    pygame.draw.rect(
+                        self.game_surface,
+                        settings.COLOR_MAGNET,
+                        (bar_x, bar_y, int(bar_w * ratio), 4),
+                    )
+
+    def _draw_telegraphs(self) -> None:
+        """Warn-Linien vor Sniper- und Scatter-Schüssen."""
+        player_center = self.player.rect.center
+        for enemy in self.enemies:
+            if not enemy.is_telegraphing():
+                continue
+
+            origin = (enemy.rect.centerx, enemy.rect.bottom)
+            pulse = abs(math.sin(pygame.time.get_ticks() * 0.02))
+            alpha = int(120 + pulse * 80)
+
+            if isinstance(enemy, SniperEnemy):
+                self._draw_telegraph_line(origin, player_center, settings.COLOR_SNIPER_BEAM, alpha)
+            elif isinstance(enemy, ScatterEnemy):
+                for angle in (-settings.SCATTER_FAN_ANGLE, 0, settings.SCATTER_FAN_ANGLE):
+                    rad = math.radians(angle)
+                    target = (
+                        origin[0] + int(math.sin(rad) * 120),
+                        origin[1] + int(math.cos(rad) * 120),
+                    )
+                    self._draw_telegraph_line(
+                        origin, target, settings.COLOR_SCATTER_ORB, alpha
+                    )
+
+    def _draw_telegraph_line(
+        self,
+        start: tuple[int, int],
+        end: tuple[int, int],
+        color: tuple[int, int, int],
+        alpha: int,
+    ) -> None:
+        dim = (
+            max(0, min(255, color[0] * alpha // 255)),
+            max(0, min(255, color[1] * alpha // 255)),
+            max(0, min(255, color[2] * alpha // 255)),
+        )
+        pygame.draw.line(self.game_surface, dim, start, end, 2)
+
+    def _draw_bullets(self) -> None:
+        """Spieler-Projektile zeichnen — Plasma mit Leuchteffekt."""
+        for bullet in self.bullets:
+            if getattr(bullet, "plasma", False):
+                glow = pygame.Surface(
+                    (bullet.rect.width + 12, bullet.rect.height + 12),
+                    pygame.SRCALPHA,
+                )
+                pygame.draw.ellipse(
+                    glow,
+                    (*settings.COLOR_PLASMA, 70),
+                    glow.get_rect(),
+                )
+                glow_rect = glow.get_rect(center=bullet.rect.center)
+                self.game_surface.blit(glow, glow_rect)
+            self.game_surface.blit(bullet.image, bullet.rect)
+
     def _draw_powerups(self) -> None:
         """Power-Ups mit leichtem Puls-Effekt zeichnen."""
         ticks = pygame.time.get_ticks()
@@ -810,10 +971,11 @@ class Game:
         """Spiel auf virtuelle Surface zeichnen und skaliert auf Vollbild blitten."""
         self.game_surface.fill(settings.COLOR_BLACK)
         self.starfield.draw(self.game_surface)
-        self.enemies.draw(self.game_surface)
+        self._draw_telegraphs()
+        self._draw_enemies()
         self._draw_powerups()
         self.enemy_lasers.draw(self.game_surface)
-        self.bullets.draw(self.game_surface)
+        self._draw_bullets()
         self.particles.draw(self.game_surface)
         self.floating_scores.draw(self.game_surface)
         self.player.draw(self.game_surface)

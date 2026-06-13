@@ -31,6 +31,7 @@ class Audio:
     bomb: pygame.mixer.Sound | None
     hurt: pygame.mixer.Sound | None
     game_over: pygame.mixer.Sound | None
+    wave: pygame.mixer.Sound | None
 
     @classmethod
     def init(cls) -> None:
@@ -44,6 +45,7 @@ class Audio:
         cls.bomb = _load_sound("sfx_zap.ogg")
         cls.hurt = _load_sound("sfx_shieldDown.ogg")
         cls.game_over = _load_sound("sfx_lose.ogg")
+        cls.wave = _load_sound("sfx_shieldUp.ogg")
         cls._initialized = True
 
     @classmethod
@@ -80,3 +82,7 @@ class Audio:
     @classmethod
     def play_game_over(cls) -> None:
         cls._play(cls.game_over, settings.SOUND_VOLUME_GAME_OVER)
+
+    @classmethod
+    def play_wave(cls) -> None:
+        cls._play(cls.wave, settings.SOUND_VOLUME_WAVE)

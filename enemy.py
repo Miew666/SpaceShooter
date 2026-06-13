@@ -15,13 +15,24 @@ class Enemy(pygame.sprite.Sprite):
     score_value = settings.SCORE_PER_HIT
     shoot_interval_ms: int = 2000
     shoot_jitter_ms: int = 0
+    telegraph_ms: int = 0
 
-    def __init__(self, x: int, y: int, ship_sprite: pygame.Surface, speed: float | None = None):
+    def __init__(
+        self,
+        x: int,
+        y: int,
+        ship_sprite: pygame.Surface,
+        speed: float | None = None,
+    ):
         super().__init__()
         self.image = ship_sprite.copy()
         self.rect = self.image.get_rect(topleft=(x, y))
         self.speed = settings.ENEMY_SPEED if speed is None else speed
         self.shoot_interval = self.shoot_interval_ms
+        self.hp = 1
+        self.max_hp = 1
+        self.is_elite = False
+        self._hit_flash_until = 0
         self._next_shot_at = pygame.time.get_ticks() + self._random_shoot_delay()
 
     def _random_shoot_delay(self) -> int:
@@ -30,10 +41,40 @@ class Enemy(pygame.sprite.Sprite):
         return max(500, self.shoot_interval + jitter)
 
     @classmethod
-    def spawn_at_top(cls, speed: float | None = None) -> "Enemy":
-        """Neuen Gegner am oberen Bildschirmrand mit zufälliger X-Position erzeugen."""
-        x = random.randint(0, settings.SCREEN_WIDTH - settings.ENEMY_WIDTH)
-        return cls(x, -settings.ENEMY_HEIGHT, speed=speed)
+    def spawn_at_top(
+        cls, speed: float | None = None, x: int | None = None, y: int | None = None
+    ) -> "Enemy":
+        """Neuen Gegner am oberen Bildschirmrand erzeugen."""
+        if x is None:
+            x = random.randint(0, settings.SCREEN_WIDTH - settings.ENEMY_WIDTH)
+        if y is None:
+            y = -settings.ENEMY_HEIGHT
+        return cls(x, y, speed=speed)
+
+    def make_elite(self) -> None:
+        """Gegner als Elite markieren — doppelte HP und Punkte."""
+        if self.is_elite:
+            return
+        self.is_elite = True
+        self.hp = settings.ELITE_HP
+        self.max_hp = settings.ELITE_HP
+        self.score_value = int(self.score_value * settings.ELITE_SCORE_MULTIPLIER)
+        tint = pygame.Surface(self.image.get_size(), pygame.SRCALPHA)
+        tint.fill((*settings.COLOR_MAGNET, 70))
+        self.image.blit(tint, (0, 0))
+
+    def take_damage(self, amount: int = 1) -> bool:
+        """Schaden zufügen. True, wenn der Gegner zerstört wird."""
+        self.hp -= amount
+        self._hit_flash_until = pygame.time.get_ticks() + 90
+        return self.hp <= 0
+
+    def is_telegraphing(self) -> bool:
+        """True kurz vor dem nächsten Schuss — für Warn-Anzeige."""
+        if self.telegraph_ms <= 0:
+            return False
+        remaining = self._next_shot_at - pygame.time.get_ticks()
+        return 0 < remaining <= self.telegraph_ms
 
     def _create_projectiles(self, player: pygame.sprite.Sprite) -> list:
         """Projektile erzeugen — in Unterklassen implementieren."""
@@ -83,6 +124,7 @@ class SniperEnemy(Enemy):
 
     shoot_interval_ms = settings.SNIPER_SHOOT_MS
     shoot_jitter_ms = 300
+    telegraph_ms = settings.SNIPER_TELEGRAPH_MS
 
     def __init__(self, x: int, y: int, speed: float | None = None):
         super().__init__(x, y, Assets.enemy_sniper, speed=speed)
@@ -104,6 +146,7 @@ class ScatterEnemy(Enemy):
 
     shoot_interval_ms = settings.SCATTER_SHOOT_MS
     shoot_jitter_ms = 400
+    telegraph_ms = settings.SCATTER_TELEGRAPH_MS
 
     def __init__(self, x: int, y: int, speed: float | None = None):
         super().__init__(x, y, Assets.enemy_scatter, speed=speed)

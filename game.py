@@ -71,6 +71,9 @@ class Game:
         self.game_over = False
         self.paused = False
         self.pause_selection = 0
+        self.feedback_message = ""
+        self.feedback_until = 0
+        self.feedback_color = settings.COLOR_WHITE
         self._last_spawn = pygame.time.get_ticks()
 
         # Start-Horde sofort spawnen
@@ -182,15 +185,39 @@ class Game:
     def _apply_powerup(self, powerup: PowerUp) -> None:
         """Effekt des eingesammelten Power-Ups auslösen."""
         if powerup.type == PowerUpType.DRONE:
-            self.player.add_drone()
-        elif powerup.type == PowerUpType.SHIELD:
-            self.player.activate_shield()
-        elif powerup.type == PowerUpType.BOMB:
+            if self.player.add_drone() is None:
+                self._grant_max_bonus()
+            return
+
+        if powerup.type == PowerUpType.SHIELD:
+            if not self.player.activate_shield():
+                self._grant_max_bonus()
+            return
+
+        if powerup.type == PowerUpType.BOMB:
             self._activate_smart_bomb()
-        elif powerup.type == PowerUpType.MAGNET:
+            return
+
+        if powerup.type == PowerUpType.MAGNET:
             self.player.activate_magnet()
-        else:
-            self.player.upgrade_laser()
+            return
+
+        if not self.player.upgrade_laser():
+            self._grant_max_bonus()
+
+    def _grant_max_bonus(self) -> None:
+        """Bonuspunkte und MAX-Hinweis, wenn Power-Up nichts mehr bewirkt."""
+        self.score += settings.POWERUP_MAX_BONUS_SCORE
+        self._show_feedback(
+            f"MAX! +{settings.POWERUP_MAX_BONUS_SCORE}",
+            settings.COLOR_MAGNET,
+        )
+
+    def _show_feedback(self, message: str, color: tuple[int, int, int]) -> None:
+        """Kurzen Hinweistext in der Bildschirmmitte anzeigen."""
+        self.feedback_message = message
+        self.feedback_color = color
+        self.feedback_until = pygame.time.get_ticks() + settings.FEEDBACK_DURATION_MS
 
     def _activate_smart_bomb(self) -> None:
         """Alle Gegner und gegnerischen Projektile auf dem Bildschirm zerstören."""
@@ -320,6 +347,19 @@ class Game:
             (settings.SCREEN_WIDTH - lives_text.get_width() - 10, 10),
         )
 
+    def _draw_feedback(self) -> None:
+        """Kurz eingeblendeten MAX-/Bonus-Hinweis zeichnen."""
+        if pygame.time.get_ticks() >= self.feedback_until:
+            return
+
+        text = self.font_large.render(
+            self.feedback_message, True, self.feedback_color
+        )
+        rect = text.get_rect(
+            center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 50)
+        )
+        self.game_surface.blit(text, rect)
+
     def _draw_game_over(self) -> None:
         """Game-Over-Hinweis zentriert anzeigen."""
         text = self.font_large.render(
@@ -366,6 +406,7 @@ class Game:
         self.particles.draw(self.game_surface)
         self.player.draw(self.game_surface)
         self._draw_ui()
+        self._draw_feedback()
         if self.game_over:
             self._draw_game_over()
         elif self.paused:

@@ -41,19 +41,25 @@ class Player(pygame.sprite.Sprite):
         """True, solange der Magnet-Modus läuft."""
         return pygame.time.get_ticks() < self.magnet_active_until
 
-    def activate_shield(self) -> None:
-        """Schutzschild aktivieren — fängt den nächsten Treffer ab."""
+    def activate_shield(self) -> bool:
+        """Schutzschild aktivieren. False, wenn bereits aktiv."""
+        if self.shield_active:
+            return False
         self.shield_active = True
+        return True
 
     def activate_magnet(self) -> None:
-        """Magnet-Modus für die konfigurierte Dauer aktivieren."""
+        """Magnet-Modus aktivieren — Timer wird bei erneutem Pickup erneuert."""
         self.magnet_active_until = (
             pygame.time.get_ticks() + settings.MAGNET_DURATION_MS
         )
 
-    def upgrade_laser(self) -> None:
-        """Laser-Stufe um 1 erhöhen (maximal Stufe 5)."""
-        self.laser_level = min(settings.MAX_LASER_LEVEL, self.laser_level + 1)
+    def upgrade_laser(self) -> bool:
+        """Laser-Stufe um 1 erhöhen. False, wenn bereits Maximum."""
+        if self.laser_level >= settings.MAX_LASER_LEVEL:
+            return False
+        self.laser_level += 1
+        return True
 
     def downgrade_laser(self) -> None:
         """Laser-Stufe um 1 senken (minimal Stufe 1)."""

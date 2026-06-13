@@ -19,7 +19,6 @@ class Particle(pygame.sprite.Sprite):
         )
         self.base_color = random.choice(settings.PARTICLE_COLORS)
 
-        # Zufällige Richtung und Geschwindigkeit
         angle = random.uniform(0, 2 * math.pi)
         speed = random.uniform(
             settings.PARTICLE_SPEED_MIN, settings.PARTICLE_SPEED_MAX
@@ -27,19 +26,20 @@ class Particle(pygame.sprite.Sprite):
         self.vx = math.cos(angle) * speed
         self.vy = math.sin(angle) * speed
 
-        self.image = self._build_surface(self.initial_size, 255)
+        self._base_image = self._build_base_surface(self.initial_size)
+        self.image = self._base_image.copy()
+        self.image.set_alpha(255)
         self.rect = self.image.get_rect(center=(x, y))
 
-    def _build_surface(self, size: int, alpha: int) -> pygame.Surface:
-        """Partikel-Oberfläche mit Größe und Transparenz erzeugen."""
+    def _build_base_surface(self, size: int) -> pygame.Surface:
         size = max(1, size)
         surface = pygame.Surface((size, size), pygame.SRCALPHA)
-        color = (*self.base_color, alpha)
-        pygame.draw.circle(surface, color, (size // 2, size // 2), max(1, size // 2))
+        pygame.draw.circle(
+            surface, self.base_color, (size // 2, size // 2), max(1, size // 2)
+        )
         return surface
 
     def update(self) -> None:
-        """Bewegung, Verblassen und Entfernen nach Ablauf der Lebensdauer."""
         elapsed = pygame.time.get_ticks() - self.spawn_time
         if elapsed >= settings.PARTICLE_LIFETIME_MS:
             self.kill()
@@ -49,18 +49,22 @@ class Particle(pygame.sprite.Sprite):
         self.rect.y += self.vy
 
         progress = elapsed / settings.PARTICLE_LIFETIME_MS
-        alpha = int(255 * (1 - progress))
-        size = max(1, int(self.initial_size * (1 - progress * 0.6)))
+        alpha = max(0, int(255 * (1 - progress)))
+        scale = max(0.3, 1 - progress * 0.6)
+        size = max(1, int(self.initial_size * scale))
 
+        if size != self._base_image.get_width():
+            self._base_image = self._build_base_surface(size)
+
+        self.image = self._base_image.copy()
+        self.image.set_alpha(alpha)
         center = self.rect.center
-        self.image = self._build_surface(size, alpha)
         self.rect = self.image.get_rect(center=center)
 
 
 def spawn_explosion(
     x: int, y: int, particles: pygame.sprite.Group
-) -> list[Particle]:
-    """15–20 Partikel an der Explosionsstelle erzeugen."""
+) -> list["Particle"]:
     count = random.randint(settings.PARTICLE_COUNT_MIN, settings.PARTICLE_COUNT_MAX)
     created = []
     for _ in range(count):

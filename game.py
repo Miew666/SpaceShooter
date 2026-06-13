@@ -6,7 +6,10 @@ import pygame
 
 import settings
 from assets import Assets
+from audio import Audio
 from enemy import ENEMY_TYPES
+from floating_score import FloatingScore
+from highscore import load_highscore, save_highscore
 from player import Player
 from particle import spawn_explosion
 from powerup import PowerUp, PowerUpType
@@ -33,14 +36,20 @@ class Game:
             (settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT)
         )
         self._compute_display_rect()
+        self.present_surface = pygame.Surface(self.display_rect.size)
+        self.is_fullscreen = True
 
         Assets.load()
+        Audio.init()
         self.clock = pygame.time.Clock()
         self.font = pygame.font.SysFont(None, 28)
         self.font_large = pygame.font.SysFont(None, 48)
+        self.highscore = load_highscore()
+        self._ui_cache: dict[str, tuple[str, pygame.Surface]] = {}
+        self.show_title = True
 
         self.starfield = Starfield()
-        self._reset_state()
+        self._reset_state(spawn_enemies=False)
 
     def _compute_display_rect(self) -> None:
         """Skaliertes Ziel-Rechteck berechnen — Seitenverhältnis bleibt erhalten."""
@@ -56,15 +65,15 @@ class Game:
             offset_x, offset_y, scaled_width, scaled_height
         )
 
-    def _reset_state(self) -> None:
+    def _reset_state(self, spawn_enemies: bool = True) -> None:
         """Spielzustand für Neustart zurücksetzen."""
         self.player = Player()
         self.bullets = pygame.sprite.Group()
         self.enemy_lasers = pygame.sprite.Group()
         self.powerups = pygame.sprite.Group()
         self.particles = pygame.sprite.Group()
+        self.floating_scores = pygame.sprite.Group()
         self.enemies = pygame.sprite.Group()
-        self.all_sprites = pygame.sprite.Group()
 
         self.score = 0
         self.lives = settings.STARTING_LIVES
@@ -77,9 +86,81 @@ class Game:
         self.wave = 1
         self._game_start_time = pygame.time.get_ticks()
         self._last_spawn = pygame.time.get_ticks()
+        self._ui_cache.clear()
+        self._shake_until = 0
+        self._shake_intensity = 0
+        self._flash_until = 0
+        self._flash_color = settings.BOMB_FLASH_COLOR
+        self._combo_count = 0
+        self._last_kill_time = 0
 
-        # Start-Horde sofort spawnen
-        self._spawn_enemies()
+        if spawn_enemies:
+            self._spawn_enemies()
+
+    def _start_game(self) -> None:
+        """Neues Spiel von Titelbildschirm oder Neustart."""
+        self.show_title = False
+        self._reset_state(spawn_enemies=True)
+
+    def _enemy_speed_for_wave(self) -> float:
+        """Gegnergeschwindigkeit steigt leicht mit der Welle."""
+        return settings.ENEMY_SPEED + (self.wave - 1) * settings.ENEMY_SPEED_PER_WAVE
+
+    def _trigger_shake(self, duration_ms: int, intensity: int) -> None:
+        """Kurzes Bildschirm-Wackeln auslösen."""
+        now = pygame.time.get_ticks()
+        self._shake_until = max(self._shake_until, now + duration_ms)
+        self._shake_intensity = max(self._shake_intensity, intensity)
+
+    def _trigger_flash(self, duration_ms: int, color: tuple[int, int, int]) -> None:
+        """Vollbild-Blitz (z. B. Smart Bomb)."""
+        self._flash_until = pygame.time.get_ticks() + duration_ms
+        self._flash_color = color
+
+    def _get_shake_offset(self) -> tuple[int, int]:
+        """Aktuellen Wackel-Offset für die Darstellung berechnen."""
+        if pygame.time.get_ticks() >= self._shake_until:
+            self._shake_intensity = 0
+            return 0, 0
+        intensity = self._shake_intensity
+        return random.randint(-intensity, intensity), random.randint(-intensity, intensity)
+
+    def _register_combo_kill(self) -> int:
+        """Combo-Zähler erhöhen und Bonuspunkte für schnelle Kills zurückgeben."""
+        now = pygame.time.get_ticks()
+        if now - self._last_kill_time <= settings.COMBO_WINDOW_MS:
+            self._combo_count += 1
+        else:
+            self._combo_count = 1
+        self._last_kill_time = now
+
+        bonus = (self._combo_count - 1) * settings.COMBO_BONUS_PER_STACK
+        if self._combo_count >= settings.COMBO_FEEDBACK_MIN:
+            self._show_feedback(
+                f"Combo x{self._combo_count}! +{bonus}",
+                settings.COLOR_MAGNET,
+            )
+        return bonus
+
+    def _toggle_fullscreen(self) -> None:
+        """Zwischen Vollbild und Fenstermodus wechseln (F11)."""
+        self.is_fullscreen = not self.is_fullscreen
+        if self.is_fullscreen:
+            display_info = pygame.display.Info()
+            self.native_width = display_info.current_w
+            self.native_height = display_info.current_h
+            self.screen = pygame.display.set_mode(
+                (self.native_width, self.native_height),
+                pygame.FULLSCREEN,
+            )
+        else:
+            self.screen = pygame.display.set_mode(
+                (settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT)
+            )
+            self.native_width = settings.SCREEN_WIDTH
+            self.native_height = settings.SCREEN_HEIGHT
+        self._compute_display_rect()
+        self.present_surface = pygame.Surface(self.display_rect.size)
 
     def _get_spawn_interval(self) -> int:
         """Spawnintervall abhängig von der aktuellen Welle."""
@@ -129,13 +210,32 @@ class Game:
             self.wave = new_wave
             self._show_feedback(f"Welle {self.wave}!", settings.COLOR_WHITE)
 
+    def _scale_enemy_for_wave(self, enemy) -> None:
+        """Gegner an aktuelle Welle anpassen — schneller und feuern öfter."""
+        shoot_scale = max(
+            settings.ENEMY_SHOOT_SCALE_MIN,
+            1.0 - (self.wave - 1) * settings.ENEMY_SHOOT_SCALE_PER_WAVE,
+        )
+        enemy.shoot_interval = max(
+            settings.ENEMY_SHOOT_INTERVAL_FLOOR,
+            int(enemy.shoot_interval_ms * shoot_scale),
+        )
+
     def _spawn_enemies(self) -> None:
-        """Neue Gegner-Gruppe spawnen — Menge und Typ abhängig von der Welle."""
-        for _ in range(self._get_enemies_per_spawn()):
+        """Neue Gegner-Gruppe spawnen — respektiert Bildschirm-Limit."""
+        if len(self.enemies) >= settings.MAX_ENEMIES_ON_SCREEN:
+            return
+
+        count = min(
+            self._get_enemies_per_spawn(),
+            settings.MAX_ENEMIES_ON_SCREEN - len(self.enemies),
+        )
+        speed = self._enemy_speed_for_wave()
+        for _ in range(count):
             enemy_cls = self._pick_enemy_class()
-            enemy = enemy_cls.spawn_at_top()
+            enemy = enemy_cls.spawn_at_top(speed=speed)
+            self._scale_enemy_for_wave(enemy)
             self.enemies.add(enemy)
-            self.all_sprites.add(enemy)
 
     def _handle_events(self) -> bool:
         """Tastatur- und Fenster-Events verarbeiten. False = Spiel beenden."""
@@ -147,9 +247,28 @@ class Game:
 
             if self.game_over:
                 if event.key == pygame.K_r:
-                    self._reset_state()
+                    self._start_game()
                 elif event.key == pygame.K_ESCAPE:
                     return False
+                continue
+
+            if self.show_title:
+                if event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                    self._start_game()
+                elif event.key == pygame.K_ESCAPE:
+                    return False
+                continue
+
+            if event.key == pygame.K_F11:
+                self._toggle_fullscreen()
+                continue
+
+            if event.key == pygame.K_m:
+                settings.SOUND_ENABLED = not settings.SOUND_ENABLED
+                self._show_feedback(
+                    "Ton an" if settings.SOUND_ENABLED else "Ton aus",
+                    settings.COLOR_WHITE,
+                )
                 continue
 
             if self.paused:
@@ -164,7 +283,7 @@ class Game:
                         return False
                 elif event.key == pygame.K_r:
                     self.paused = False
-                    self._reset_state()
+                    self._start_game()
                 elif event.key == pygame.K_q:
                     return False
             elif event.key == pygame.K_ESCAPE:
@@ -179,7 +298,7 @@ class Game:
             self.paused = False
         elif self.pause_selection == 1:
             self.paused = False
-            self._reset_state()
+            self._start_game()
         else:
             return False
         return True
@@ -188,14 +307,22 @@ class Game:
         """Spieler verliert ein Leben (nur bei Laser-Stufe 1)."""
         self.lives -= 1
         self.player.make_invincible()
+        self._trigger_shake(
+            settings.SCREEN_SHAKE_DURATION_MS,
+            settings.SCREEN_SHAKE_INTENSITY_HURT,
+        )
+        Audio.play_hurt()
         if self.lives <= 0:
             self.game_over = True
+            self.highscore = save_highscore(self.score)
+            Audio.play_game_over()
 
     def _hit_player(self) -> None:
         """Spieler wird getroffen — Laser-Stufe senken oder Leben verlieren."""
         if self.player.laser_level > 1:
             self.player.downgrade_laser()
             self.player.make_invincible(settings.LASER_HIT_INVINCIBILITY_MS)
+            Audio.play_hurt()
         else:
             self._damage_player()
 
@@ -230,30 +357,37 @@ class Game:
 
         powerup = PowerUp(x, y, self._pick_powerup_type())
         self.powerups.add(powerup)
-        self.all_sprites.add(powerup)
 
     def _apply_powerup(self, powerup: PowerUp) -> None:
         """Effekt des eingesammelten Power-Ups auslösen."""
         if powerup.type == PowerUpType.DRONE:
             if self.player.add_drone() is None:
                 self._grant_max_bonus()
+            else:
+                Audio.play_powerup()
             return
 
         if powerup.type == PowerUpType.SHIELD:
             if not self.player.activate_shield():
                 self._grant_max_bonus()
+            else:
+                Audio.play_shield()
             return
 
         if powerup.type == PowerUpType.BOMB:
             self._activate_smart_bomb()
+            Audio.play_bomb()
             return
 
         if powerup.type == PowerUpType.MAGNET:
             self.player.activate_magnet()
+            Audio.play_powerup()
             return
 
         if not self.player.upgrade_laser():
             self._grant_max_bonus()
+        else:
+            Audio.play_powerup()
 
     def _grant_max_bonus(self) -> None:
         """Bonuspunkte und MAX-Hinweis, wenn Power-Up nichts mehr bewirkt."""
@@ -271,26 +405,60 @@ class Game:
 
     def _activate_smart_bomb(self) -> None:
         """Alle Gegner und gegnerischen Projektile auf dem Bildschirm zerstören."""
+        self._trigger_flash(settings.BOMB_FLASH_DURATION_MS, settings.BOMB_FLASH_COLOR)
+        self._trigger_shake(
+            settings.BOMB_SHAKE_DURATION_MS,
+            settings.BOMB_SHAKE_INTENSITY,
+        )
         for enemy in list(self.enemies):
-            cx, cy = enemy.rect.centerx, enemy.rect.centery
-            self._destroy_enemy(enemy)
-            self.score += settings.SCORE_PER_HIT
+            self._destroy_enemy(enemy, play_sound=False)
+            self.score += getattr(enemy, "score_value", settings.SCORE_PER_HIT)
 
         for laser in list(self.enemy_lasers):
             laser.kill()
+        Audio.play_explosion()
 
-    def _destroy_enemy(self, enemy: pygame.sprite.Sprite) -> None:
+    def _destroy_enemy(
+        self, enemy: pygame.sprite.Sprite, play_sound: bool = True
+    ) -> None:
         """Gegner zerstören und Partikel-Explosion an seiner Position auslösen."""
         cx, cy = enemy.rect.centerx, enemy.rect.centery
         spawn_explosion(cx, cy, self.particles)
         enemy.kill()
+        if play_sound:
+            Audio.play_explosion()
 
-    def _score_enemy_hit(self, bullet: pygame.sprite.Sprite) -> None:
+    def _spawn_floating_score(
+        self, x: int, y: int, points: int, color: tuple[int, int, int] | None = None
+    ) -> None:
+        """Kurz eingeblendeten Punkte-Text an der Trefferposition erzeugen."""
+        if points <= 0:
+            return
+        text = f"+{points}"
+        score_popup = FloatingScore(
+            x, y, text, color or settings.COLOR_WHITE
+        )
+        self.floating_scores.add(score_popup)
+
+    def _score_enemy_hit(self, enemy: pygame.sprite.Sprite, bullet: pygame.sprite.Sprite) -> None:
         """Punkte für einen Gegner-Treffer gutschreiben."""
         if getattr(bullet, "weak", False):
-            self.score += settings.DRONE_SCORE_PER_HIT
+            points = settings.DRONE_SCORE_PER_HIT
+            self.score += points
+            self._spawn_floating_score(
+                enemy.rect.centerx, enemy.rect.centery, points, settings.COLOR_DRONE
+            )
         else:
-            self.score += settings.SCORE_PER_HIT
+            points = getattr(enemy, "score_value", settings.SCORE_PER_HIT)
+            combo_bonus = self._register_combo_kill()
+            total = points + combo_bonus
+            self.score += total
+            self._spawn_floating_score(
+                enemy.rect.centerx,
+                enemy.rect.centery,
+                total,
+                settings.COLOR_MAGNET if combo_bonus else settings.COLOR_WHITE,
+            )
 
     def _handle_bullet_enemy_collisions(self) -> None:
         """Spieler-Projektile gegen Gegner — Plasmastrahl durchdringt mehrere Ziele."""
@@ -302,7 +470,7 @@ class Game:
             for enemy in hit_enemies:
                 cx, cy = enemy.rect.centerx, enemy.rect.centery
                 self._destroy_enemy(enemy)
-                self._score_enemy_hit(bullet)
+                self._score_enemy_hit(enemy, bullet)
                 self._try_drop_powerup(cx, cy)
 
             if not getattr(bullet, "pierce", False):
@@ -341,7 +509,14 @@ class Game:
 
     def _update(self) -> None:
         """Spielzustand pro Frame aktualisieren."""
-        if self.paused or self.game_over:
+        self.starfield.update()
+        self.particles.update()
+        self.floating_scores.update()
+
+        if self.paused or self.show_title:
+            return
+
+        if self.game_over:
             return
 
         keys = pygame.key.get_pressed()
@@ -349,20 +524,17 @@ class Game:
 
         if keys[pygame.K_SPACE]:
             new_bullets = self.player.shoot(self.bullets)
-            for bullet in new_bullets:
-                self.all_sprites.add(bullet)
+            if new_bullets:
+                Audio.play_shoot()
 
         self.bullets.update()
         self.enemies.update()
         for powerup in self.powerups:
             powerup.update(self.player, self.player.magnet_active)
-        self.particles.update()
 
         # Gegner schießen lassen (jeder Typ mit eigenem Verhalten)
         for enemy in self.enemies:
-            projectiles = enemy.try_shoot(self.enemy_lasers, self.player)
-            for projectile in projectiles:
-                self.all_sprites.add(projectile)
+            enemy.try_shoot(self.enemy_lasers, self.player)
 
         self.enemy_lasers.update()
 
@@ -376,38 +548,79 @@ class Game:
 
         self._handle_collisions()
 
+    def _render_text(self, key: str, text: str, font: pygame.font.Font, color) -> pygame.Surface:
+        """UI-Text cachen — nur neu rendern, wenn sich der Inhalt ändert."""
+        cached = self._ui_cache.get(key)
+        if cached is None or cached[0] != text:
+            surface = font.render(text, True, color)
+            self._ui_cache[key] = (text, surface)
+            return surface
+        return cached[1]
+
     def _draw_ui(self) -> None:
         """Score, Leben und Laser-Stufe oben anzeigen."""
-        score_text = self.font.render(f"Score: {self.score}", True, settings.COLOR_WHITE)
-        wave_text = self.font.render(f"Welle: {self.wave}", True, settings.COLOR_WHITE)
-        lives_text = self.font.render(f"Leben: {self.lives}", True, settings.COLOR_WHITE)
-        laser_text = self.font.render(
-            f"Laser: {self.player.laser_level}/{settings.MAX_LASER_LEVEL}",
-            True,
-            settings.COLOR_POWERUP,
-        )
-        drone_text = self.font.render(
-            f"Drohnen: {len(self.player.drones)}/{settings.MAX_DRONES}",
-            True,
-            settings.COLOR_DRONE,
+        magnet_secs = max(
+            0, (self.player.magnet_active_until - pygame.time.get_ticks()) // 1000
         )
         status_parts = []
         if self.player.shield_active:
             status_parts.append("Schild")
         if self.player.magnet_active:
-            status_parts.append("Magnet")
-        status_text = self.font.render(
+            status_parts.append(f"Magnet {magnet_secs}s")
+
+        score_text = self._render_text(
+            "score", f"Score: {self.score}", self.font, settings.COLOR_WHITE
+        )
+        wave_text = self._render_text(
+            "wave", f"Welle: {self.wave}", self.font, settings.COLOR_WHITE
+        )
+        hs_text = self._render_text(
+            "highscore", f"Rekord: {self.highscore}", self.font, settings.COLOR_GRAY
+        )
+        lives_text = self._render_text(
+            "lives", f"Leben: {self.lives}", self.font, settings.COLOR_WHITE
+        )
+        laser_text = self._render_text(
+            "laser",
+            f"Laser: {self.player.laser_level}/{settings.MAX_LASER_LEVEL}",
+            self.font,
+            settings.COLOR_POWERUP,
+        )
+        drone_text = self._render_text(
+            "drones",
+            f"Drohnen: {len(self.player.drones)}/{settings.MAX_DRONES}",
+            self.font,
+            settings.COLOR_DRONE,
+        )
+        status_key = "status_" + "|".join(status_parts)
+        status_text = self._render_text(
+            status_key,
             " | ".join(status_parts) if status_parts else "",
-            True,
+            self.font,
             settings.COLOR_WHITE,
         )
+
+        combo_key = f"combo_{self._combo_count}"
+        if self._combo_count >= 2 and pygame.time.get_ticks() - self._last_kill_time <= settings.COMBO_WINDOW_MS:
+            combo_text = self._render_text(
+                combo_key,
+                f"Combo x{self._combo_count}",
+                self.font,
+                settings.COLOR_MAGNET,
+            )
+            combo_rect = combo_text.get_rect(
+                center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT - 30)
+            )
+            self.game_surface.blit(combo_text, combo_rect)
+
         self.game_surface.blit(score_text, (10, 10))
         self.game_surface.blit(wave_text, (10, 36))
+        self.game_surface.blit(hs_text, (10, 62))
         laser_rect = laser_text.get_rect(center=(settings.SCREEN_WIDTH // 2, 22))
         self.game_surface.blit(laser_text, laser_rect)
-        self.game_surface.blit(drone_text, (10, 62))
+        self.game_surface.blit(drone_text, (10, 88))
         if status_parts:
-            self.game_surface.blit(status_text, (10, 88))
+            self.game_surface.blit(status_text, (10, 114))
         self.game_surface.blit(
             lives_text,
             (settings.SCREEN_WIDTH - lives_text.get_width() - 10, 10),
@@ -428,11 +641,57 @@ class Game:
 
     def _draw_game_over(self) -> None:
         """Game-Over-Hinweis zentriert anzeigen."""
-        text = self.font_large.render(
-            "Game Over - Drücke R für Neustart", True, settings.COLOR_WHITE
+        overlay = pygame.Surface(
+            (settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT), pygame.SRCALPHA
         )
-        rect = text.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2))
-        self.game_surface.blit(text, rect)
+        overlay.fill((0, 0, 0, 120))
+        self.game_surface.blit(overlay, (0, 0))
+
+        is_record = self.score >= self.highscore and self.score > 0
+        title = "Neuer Rekord!" if is_record else "Game Over"
+        title_surf = self.font_large.render(title, True, settings.COLOR_MAGNET if is_record else settings.COLOR_WHITE)
+        title_rect = title_surf.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 - 40))
+        self.game_surface.blit(title_surf, title_rect)
+
+        score_surf = self.font.render(f"Punkte: {self.score}", True, settings.COLOR_WHITE)
+        score_rect = score_surf.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 10))
+        self.game_surface.blit(score_surf, score_rect)
+
+        hint = self.font.render("R = Neustart  |  Esc = Beenden", True, settings.COLOR_GRAY)
+        hint_rect = hint.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 50))
+        self.game_surface.blit(hint, hint_rect)
+
+    def _draw_title_screen(self) -> None:
+        """Startbildschirm vor dem ersten Spiel."""
+        overlay = pygame.Surface(
+            (settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT), pygame.SRCALPHA
+        )
+        overlay.fill((0, 0, 0, 160))
+        self.game_surface.blit(overlay, (0, 0))
+
+        title = self.font_large.render("Space Shooter", True, settings.COLOR_PLAYER_ACCENT)
+        title_rect = title.get_rect(center=(settings.SCREEN_WIDTH // 2, 200))
+        self.game_surface.blit(title, title_rect)
+
+        lines = [
+            "Pfeiltasten — Bewegen",
+            "Leertaste — Schießen",
+            "Esc — Pause",
+            "M — Ton an/aus",
+            "F11 — Vollbild",
+        ]
+        for i, line in enumerate(lines):
+            text = self.font.render(line, True, settings.COLOR_GRAY)
+            rect = text.get_rect(center=(settings.SCREEN_WIDTH // 2, 290 + i * 32))
+            self.game_surface.blit(text, rect)
+
+        start = self.font.render(
+            f"Enter — Starten   |   Rekord: {self.highscore}",
+            True,
+            settings.COLOR_WHITE,
+        )
+        start_rect = start.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT - 80))
+        self.game_surface.blit(start, start_rect)
 
     def _draw_pause_menu(self) -> None:
         """Halbtransparentes Overlay mit Pause-Menü."""
@@ -468,22 +727,49 @@ class Game:
         """Spiel auf virtuelle Surface zeichnen und skaliert auf Vollbild blitten."""
         self.game_surface.fill(settings.COLOR_BLACK)
         self.starfield.draw(self.game_surface)
-        self.all_sprites.draw(self.game_surface)
+        self.enemies.draw(self.game_surface)
+        self.powerups.draw(self.game_surface)
+        self.enemy_lasers.draw(self.game_surface)
+        self.bullets.draw(self.game_surface)
         self.particles.draw(self.game_surface)
+        self.floating_scores.draw(self.game_surface)
         self.player.draw(self.game_surface)
         self._draw_ui()
         self._draw_feedback()
         if self.game_over:
             self._draw_game_over()
+        elif self.show_title:
+            self._draw_title_screen()
         elif self.paused:
             self._draw_pause_menu()
 
+        self._draw_flash()
+
         self.screen.fill(settings.COLOR_BLACK)
-        scaled_surface = pygame.transform.scale(
-            self.game_surface, self.display_rect.size
+        shake_x, shake_y = self._get_shake_offset()
+        pygame.transform.scale(
+            self.game_surface, self.display_rect.size, self.present_surface
         )
-        self.screen.blit(scaled_surface, self.display_rect.topleft)
+        blit_pos = (
+            self.display_rect.x + shake_x,
+            self.display_rect.y + shake_y,
+        )
+        self.screen.blit(self.present_surface, blit_pos)
         pygame.display.flip()
+
+    def _draw_flash(self) -> None:
+        """Smart-Bomb-Blitz über die virtuelle Spielfläche legen."""
+        remaining = self._flash_until - pygame.time.get_ticks()
+        if remaining <= 0:
+            return
+
+        progress = remaining / settings.BOMB_FLASH_DURATION_MS
+        alpha = int(220 * progress)
+        flash = pygame.Surface(
+            (settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT), pygame.SRCALPHA
+        )
+        flash.fill((*self._flash_color, alpha))
+        self.game_surface.blit(flash, (0, 0))
 
     def run(self) -> None:
         """Hauptspielschleife starten."""

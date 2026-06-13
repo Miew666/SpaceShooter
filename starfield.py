@@ -1,4 +1,4 @@
-"""Sternenhintergrund — zufällige Punkte auf schwarzem Hintergrund."""
+"""Sternenhintergrund — langsam scrollende Parallax-Sterne."""
 
 import random
 
@@ -8,10 +8,9 @@ import settings
 
 
 class Starfield:
-    """Zeichnet statische Sterne als einfache Punkte."""
+    """Scrollende Sterne für mehr Tiefenwirkung."""
 
     def __init__(self):
-        # Liste von (x, y, helligkeit) — beim Start einmal erzeugen
         self._stars = [
             (
                 random.randint(0, settings.SCREEN_WIDTH - 1),
@@ -20,8 +19,21 @@ class Starfield:
             )
             for _ in range(settings.STAR_COUNT)
         ]
+        self.scroll_y = 0.0
+
+    def update(self) -> None:
+        """Sterne langsam nach unten scrollen."""
+        self.scroll_y += settings.STAR_SCROLL_SPEED
+        if self.scroll_y >= 1.0:
+            self.scroll_y -= 1.0
+            self._stars = [
+                (x, (y + 1) % settings.SCREEN_HEIGHT, color)
+                for x, y, color in self._stars
+            ]
 
     def draw(self, surface: pygame.Surface) -> None:
-        """Sterne auf die Oberfläche zeichnen (vor den Sprites aufrufen)."""
+        """Sterne auf die Oberfläche zeichnen."""
+        offset = int(self.scroll_y)
         for x, y, color in self._stars:
-            surface.set_at((x, y), color)
+            draw_y = (y + offset) % settings.SCREEN_HEIGHT
+            surface.set_at((x, draw_y), color)

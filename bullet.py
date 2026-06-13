@@ -11,18 +11,31 @@ from assets import Assets
 class Bullet(pygame.sprite.Sprite):
     """Projektil des Spielers — Bewegung geradeaus oder per Winkelvektor."""
 
+    @classmethod
+    def weak(cls, x: int, y: int) -> "Bullet":
+        """Kleiner, schwächerer Laser für Drohnen."""
+        return cls(x, y, weak=True)
+
     def __init__(
         self,
         x: int,
         y: int,
         angle_deg: float = 0,
         plasma: bool = False,
+        weak: bool = False,
     ):
         super().__init__()
         self.plasma = plasma
-        self.weak = False
-        # Plasmastrahl durchdringt Gegner und fliegt weiter
+        self.weak = weak
         self.pierce = plasma
+
+        if weak:
+            speed = settings.DRONE_BULLET_SPEED
+            self.vx = 0.0
+            self.vy = -speed
+            self.image = Assets.drone_laser.copy()
+            self.rect = self.image.get_rect(midbottom=(x, y))
+            return
 
         speed = settings.PLASMA_SPEED if plasma else settings.BULLET_SPEED
         rad = math.radians(angle_deg)
@@ -47,20 +60,6 @@ class Bullet(pygame.sprite.Sprite):
     def plasma_beam(cls, x: int, y: int) -> "Bullet":
         """Breiter Plasmastrahl für Laser-Stufe 5."""
         return cls(x, y, plasma=True)
-
-    @classmethod
-    def weak(cls, x: int, y: int) -> "Bullet":
-        """Kleiner, schwächerer Laser für Drohnen."""
-        bullet = cls.__new__(cls)
-        pygame.sprite.Sprite.__init__(bullet)
-        bullet.plasma = False
-        bullet.weak = True
-        bullet.pierce = False
-        bullet.vx = 0.0
-        bullet.vy = -settings.DRONE_BULLET_SPEED
-        bullet.image = Assets.drone_laser.copy()
-        bullet.rect = bullet.image.get_rect(midbottom=(x, y))
-        return bullet
 
     def update(self) -> None:
         """Projektil bewegen; außerhalb des Bildschirms entfernen."""

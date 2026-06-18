@@ -16,6 +16,7 @@ from player import Player
 from particle import spawn_explosion, spawn_engine_trail, spawn_hit_spark, spawn_pickup_spark
 from powerup import PowerUp, PowerUpType
 from starfield import Starfield
+from weapons import WEAPON_COLORS, WEAPON_NAMES, WeaponType
 
 
 class Game:
@@ -403,8 +404,8 @@ class Game:
     def _hit_player(self) -> None:
         """Spieler wird getroffen — Laser-Stufe senken oder Leben verlieren."""
         self._reset_combo()
-        if self.player.laser_level > 1:
-            self.player.downgrade_laser()
+        if self.player.weapon_level > 1:
+            self.player.downgrade_weapon()
             self.player.make_invincible(settings.LASER_HIT_INVINCIBILITY_MS)
             self._trigger_shake(
                 settings.SCREEN_SHAKE_DURATION_MS,
@@ -446,8 +447,68 @@ class Game:
         powerup = PowerUp(x, y, self._pick_powerup_type())
         self.powerups.add(powerup)
 
+    def _pick_powerup_type(self) -> str:
+        """Zufälligen Power-Up-Typ gemäß Gewichtung wählen."""
+        roll = random.random()
+        thresholds = [
+            (PowerUpType.UPGRADE, settings.POWERUP_WEIGHT_UPGRADE),
+            (PowerUpType.SPREAD, settings.POWERUP_WEIGHT_SPREAD),
+            (PowerUpType.BEAM, settings.POWERUP_WEIGHT_BEAM),
+            (PowerUpType.PULSE, settings.POWERUP_WEIGHT_PULSE),
+            (PowerUpType.MISSILE, settings.POWERUP_WEIGHT_MISSILE),
+            (PowerUpType.PLASMA, settings.POWERUP_WEIGHT_PLASMA),
+            (PowerUpType.DRONE, settings.POWERUP_WEIGHT_DRONE),
+            (PowerUpType.SHIELD, settings.POWERUP_WEIGHT_SHIELD),
+            (PowerUpType.BOMB, settings.POWERUP_WEIGHT_BOMB),
+            (PowerUpType.MAGNET, settings.POWERUP_WEIGHT_MAGNET),
+            (PowerUpType.RAPID, settings.POWERUP_WEIGHT_RAPID),
+            (PowerUpType.REPAIR, settings.POWERUP_WEIGHT_REPAIR),
+        ]
+        cumulative = 0.0
+        for powerup_type, weight in thresholds:
+            cumulative += weight
+            if roll <= cumulative:
+                return powerup_type
+        return PowerUpType.UPGRADE
+
+    def _apply_weapon_powerup(self, weapon_type: str) -> None:
+        """Waffen-Power-Up — neue Waffe oder Stufe erhöhen."""
+        if self.player.equip_weapon(weapon_type):
+            name = WEAPON_NAMES.get(weapon_type, "Waffe")
+            level = self.player.weapon_level
+            color = WEAPON_COLORS.get(weapon_type, settings.COLOR_POWERUP)
+            self._show_feedback(f"{name} Stufe {level}!", color)
+            Audio.play_powerup()
+        else:
+            self._grant_max_bonus()
+
     def _apply_powerup(self, powerup: PowerUp) -> None:
         """Effekt des eingesammelten Power-Ups auslösen."""
+        weapon_drops = {
+            PowerUpType.UPGRADE: None,
+            PowerUpType.SPREAD: WeaponType.SPREAD,
+            PowerUpType.BEAM: WeaponType.BEAM,
+            PowerUpType.PULSE: WeaponType.PULSE,
+            PowerUpType.MISSILE: WeaponType.MISSILE,
+            PowerUpType.PLASMA: WeaponType.PLASMA,
+        }
+
+        if powerup.type in weapon_drops:
+            target = weapon_drops[powerup.type]
+            if target is None:
+                if not self.player.upgrade_weapon():
+                    self._grant_max_bonus()
+                else:
+                    name = WEAPON_NAMES.get(self.player.weapon_type, "Waffe")
+                    self._show_feedback(
+                        f"{name} Stufe {self.player.weapon_level}!",
+                        WEAPON_COLORS.get(self.player.weapon_type, settings.COLOR_POWERUP),
+                    )
+                    Audio.play_powerup()
+            else:
+                self._apply_weapon_powerup(target)
+            return
+
         if powerup.type == PowerUpType.DRONE:
             if self.player.add_drone() is None:
                 self._grant_max_bonus()
@@ -472,10 +533,20 @@ class Game:
             Audio.play_powerup()
             return
 
-        if not self.player.upgrade_laser():
-            self._grant_max_bonus()
-        else:
+        if powerup.type == PowerUpType.RAPID:
+            self.player.activate_rapid()
+            self._show_feedback("Rapid Fire!", settings.COLOR_RAPID)
             Audio.play_powerup()
+            return
+
+        if powerup.type == PowerUpType.REPAIR:
+            if self.lives >= settings.STARTING_LIVES + 2:
+                self._grant_max_bonus()
+            else:
+                self.lives += 1
+                self._show_feedback("Reparatur +1 Leben!", settings.COLOR_REPAIR)
+                Audio.play_powerup()
+            return
 
     def _add_score(self, points: int) -> None:
         """Punkte gutschreiben und Extraleben prüfen."""
@@ -596,7 +667,7 @@ class Game:
     ) -> None:
         """Gegner beschädigen — bei 0 HP zerstören und Punkte vergeben."""
         cx, cy = enemy.rect.centerx, enemy.rect.centery
-        destroyed = enemy.take_damage(1)
+        destroyed = enemy.take_damage(getattr(bullet, "damage", 1))
         if destroyed:
             self._destroy_enemy(enemy)
             self._score_enemy_hit(enemy, bullet)
@@ -697,7 +768,7 @@ class Game:
         for drone in self.player.drones:
             drone.try_autoshoot(self.bullets)
 
-        self.bullets.update()
+        self.bullets.update(self.enemies)
         self.enemies.update()
         for powerup in self.powerups:
             powerup.update(self.player, self.player.magnet_active)
@@ -739,6 +810,11 @@ class Game:
             status_parts.append("Schild")
         if self.player.magnet_active:
             status_parts.append(f"Magnet {magnet_secs}s")
+        if self.player.rapid_active:
+            rapid_secs = max(
+                0, (self.player.rapid_active_until - pygame.time.get_ticks()) // 1000
+            )
+            status_parts.append(f"Rapid {rapid_secs}s")
         status_parts.append(f"Gegner: {len(self.enemies)}")
 
         score_text = self._render_text(
@@ -753,11 +829,14 @@ class Game:
             self.font,
             settings.COLOR_GRAY,
         )
-        laser_text = self._render_text(
-            "laser",
-            f"Laser: {self.player.laser_level}/{settings.MAX_LASER_LEVEL}",
+        weapon_color = WEAPON_COLORS.get(
+            self.player.weapon_type, settings.COLOR_POWERUP
+        )
+        weapon_text = self._render_text(
+            "weapon",
+            self.player.get_weapon_label(),
             self.font,
-            settings.COLOR_POWERUP,
+            weapon_color,
         )
         drone_text = self._render_text(
             "drones",
@@ -790,8 +869,8 @@ class Game:
         self.game_surface.blit(score_text, (10, 10))
         self.game_surface.blit(wave_text, (10, 36))
         self.game_surface.blit(hs_text, (10, 62))
-        laser_rect = laser_text.get_rect(center=(settings.SCREEN_WIDTH // 2, 22))
-        self.game_surface.blit(laser_text, laser_rect)
+        weapon_rect = weapon_text.get_rect(center=(settings.SCREEN_WIDTH // 2, 22))
+        self.game_surface.blit(weapon_text, weapon_rect)
         self.game_surface.blit(drone_text, (10, 88))
         if status_parts:
             self.game_surface.blit(status_text, (10, 114))
@@ -915,11 +994,13 @@ class Game:
             "Pfeiltasten / WASD — Bewegen",
             "Leertaste — Schießen",
             "Esc — Pause  |  M — Ton  |  F11 — Vollbild",
+            "Grüner Blitz — Waffen-Upgrade",
+            "Farbige Blitze/Sterne — Neue Waffe",
             "Alle 10 Wellen erscheint ein Boss!",
         ]
         for i, line in enumerate(lines):
             text = self.font.render(line, True, settings.COLOR_GRAY)
-            rect = text.get_rect(center=(settings.SCREEN_WIDTH // 2, 280 + i * 32))
+            rect = text.get_rect(center=(settings.SCREEN_WIDTH // 2, 268 + i * 28))
             self.game_surface.blit(text, rect)
 
         start = self.font.render(
@@ -1049,20 +1130,26 @@ class Game:
         pygame.draw.line(self.game_surface, dim, start, end, 2)
 
     def _draw_bullets(self) -> None:
-        """Spieler-Projektile zeichnen — Plasma mit Leuchteffekt."""
+        """Spieler-Projektile zeichnen — Leuchteffekt je Waffentyp."""
         for bullet in self.bullets:
-            if getattr(bullet, "plasma", False):
-                glow = pygame.Surface(
-                    (bullet.rect.width + 12, bullet.rect.height + 12),
-                    pygame.SRCALPHA,
-                )
-                pygame.draw.ellipse(
-                    glow,
-                    (*settings.COLOR_PLASMA, 70),
-                    glow.get_rect(),
-                )
-                glow_rect = glow.get_rect(center=bullet.rect.center)
-                self.game_surface.blit(glow, glow_rect)
+            if bullet.weak:
+                self.game_surface.blit(bullet.image, bullet.rect)
+                continue
+
+            glow_size = 8 if bullet.kind in ("plasma", "pulse", "missile") else 6
+            glow = pygame.Surface(
+                (bullet.rect.width + glow_size, bullet.rect.height + glow_size),
+                pygame.SRCALPHA,
+            )
+            glow_color = getattr(bullet, "glow_color", settings.COLOR_BULLET)
+            alpha = 90 if bullet.kind in ("plasma", "pulse") else 55
+            pygame.draw.ellipse(
+                glow,
+                (*glow_color, alpha),
+                glow.get_rect(),
+            )
+            glow_rect = glow.get_rect(center=bullet.rect.center)
+            self.game_surface.blit(glow, glow_rect)
             self.game_surface.blit(bullet.image, bullet.rect)
 
     def _draw_enemy_lasers(self) -> None:

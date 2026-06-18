@@ -6,8 +6,7 @@ import pygame
 
 import settings
 from assets import Assets
-from bullet import Bullet
-from drone import Drone
+from weapons import WeaponType, create_bullets, get_cooldown, WEAPON_NAMES
 
 
 class Player(pygame.sprite.Sprite):
@@ -19,10 +18,12 @@ class Player(pygame.sprite.Sprite):
         self.rect = self.image.get_rect(
             midbottom=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT - 20)
         )
-        self.laser_level = 1
-        self.drones: list[Drone] = []
+        self.weapon_type = WeaponType.BLASTER
+        self.weapon_level = 1
+        self.drones: list = []
         self.shield_active = False
         self.magnet_active_until = 0
+        self.rapid_active_until = 0
         self._last_shot = 0
         self.invincible_until = 0
         self._blink_visible = True
@@ -34,15 +35,20 @@ class Player(pygame.sprite.Sprite):
         """True, wenn der Spieler gerade unverwundbar ist."""
         return pygame.time.get_ticks() < self.invincible_until
 
-    def make_invincible(self, duration_ms: int | None = None) -> None:
-        """Kurze Unverwundbarkeit nach Treffer aktivieren."""
-        ms = duration_ms if duration_ms is not None else settings.INVINCIBILITY_MS
-        self.invincible_until = pygame.time.get_ticks() + ms
+    @property
+    def rapid_active(self) -> bool:
+        """True während Rapid-Fire-Buff."""
+        return pygame.time.get_ticks() < self.rapid_active_until
 
     @property
     def magnet_active(self) -> bool:
         """True, solange der Magnet-Modus läuft."""
         return pygame.time.get_ticks() < self.magnet_active_until
+
+    def make_invincible(self, duration_ms: int | None = None) -> None:
+        """Kurze Unverwundbarkeit nach Treffer aktivieren."""
+        ms = duration_ms if duration_ms is not None else settings.INVINCIBILITY_MS
+        self.invincible_until = pygame.time.get_ticks() + ms
 
     def activate_shield(self) -> bool:
         """Schutzschild aktivieren. False, wenn bereits aktiv."""
@@ -57,19 +63,40 @@ class Player(pygame.sprite.Sprite):
             pygame.time.get_ticks() + settings.MAGNET_DURATION_MS
         )
 
-    def upgrade_laser(self) -> bool:
-        """Laser-Stufe um 1 erhöhen. False, wenn bereits Maximum."""
-        if self.laser_level >= settings.MAX_LASER_LEVEL:
-            return False
-        self.laser_level += 1
+    def activate_rapid(self) -> None:
+        """Rapid-Fire-Buff — doppelte Feuerrate für begrenzte Zeit."""
+        self.rapid_active_until = (
+            pygame.time.get_ticks() + settings.RAPID_DURATION_MS
+        )
+
+    def equip_weapon(self, weapon_type: str) -> bool:
+        """Neue Waffe ausrüsten oder Stufe erhöhen, wenn bereits aktiv."""
+        if weapon_type == self.weapon_type:
+            return self.upgrade_weapon()
+        self.weapon_type = weapon_type
+        self.weapon_level = 1
         return True
 
-    def downgrade_laser(self) -> None:
-        """Laser-Stufe um 1 senken (minimal Stufe 1)."""
-        self.laser_level = max(1, self.laser_level - 1)
+    def upgrade_weapon(self) -> bool:
+        """Aktuelle Waffe um 1 Stufe verbessern."""
+        if self.weapon_level >= settings.MAX_WEAPON_LEVEL:
+            return False
+        self.weapon_level += 1
+        return True
 
-    def add_drone(self) -> Drone | None:
+    def downgrade_weapon(self) -> None:
+        """Waffenstufe senken (minimal Stufe 1)."""
+        self.weapon_level = max(1, self.weapon_level - 1)
+
+    def get_weapon_label(self) -> str:
+        """Anzeigename mit Stufe für die UI."""
+        name = WEAPON_NAMES.get(self.weapon_type, "Waffe")
+        return f"{name} {self.weapon_level}/{settings.MAX_WEAPON_LEVEL}"
+
+    def add_drone(self):
         """Neue Drohne spawnen, bis maximal zwei Begleiter."""
+        from drone import Drone
+
         if len(self.drones) >= settings.MAX_DRONES:
             return None
         drone = Drone(self, len(self.drones))
@@ -80,37 +107,6 @@ class Player(pygame.sprite.Sprite):
         """Alle aktiven Drohnen der Spielerbewegung folgen lassen."""
         for drone in self.drones:
             drone.update()
-
-    def _get_shoot_cooldown(self) -> int:
-        """Feuerrate abhängig von der Laser-Stufe."""
-        if self.laser_level >= 5:
-            return settings.BULLET_COOLDOWN_L5
-        if self.laser_level >= 4:
-            return settings.BULLET_COOLDOWN_L4
-        return settings.BULLET_COOLDOWN
-
-    def _create_bullets_for_level(self) -> list[Bullet]:
-        """Projektile gemäß aktueller Laser-Stufe erzeugen."""
-        cx = self.rect.centerx
-        top = self.rect.top
-
-        if self.laser_level == 1:
-            return [Bullet(cx, top)]
-
-        if self.laser_level == 2:
-            offset = settings.DUAL_SHOT_OFFSET
-            return [Bullet(cx - offset, top), Bullet(cx + offset, top)]
-
-        if self.laser_level in (3, 4):
-            angles = (
-                -settings.FAN_ANGLE_L3,
-                0,
-                settings.FAN_ANGLE_L3,
-            )
-            return [Bullet.with_angle(cx, top, angle) for angle in angles]
-
-        # Stufe 5: breiter Plasmastrahl
-        return [Bullet.plasma_beam(cx, top)]
 
     def update(self, keys: pygame.key.ScancodeWrapper) -> None:
         """Bewegung per Pfeiltasten oder WASD; Position an Bildschirmränder clampen."""
@@ -126,7 +122,7 @@ class Player(pygame.sprite.Sprite):
         if up:
             self.rect.y -= settings.PLAYER_SPEED
         if down:
-            self.rect.y += settings.PLAYER_SPEED
+            self.rect.y -= settings.PLAYER_SPEED
 
         if left and not right:
             self._tilt_angle = max(-15.0, self._tilt_angle - 1.5)
@@ -152,13 +148,16 @@ class Player(pygame.sprite.Sprite):
 
         self.update_drones()
 
-    def shoot(self, bullet_group: pygame.sprite.Group) -> list[Bullet]:
-        """Projektile erzeugen; Drohnen feuern mit, wenn der Spieler schießt."""
+    def shoot(self, bullet_group: pygame.sprite.Group) -> list:
+        """Projektile gemäß aktueller Waffe erzeugen."""
         now = pygame.time.get_ticks()
-        if now - self._last_shot < self._get_shoot_cooldown():
+        cooldown = get_cooldown(self.weapon_type, self.weapon_level, self.rapid_active)
+        if now - self._last_shot < cooldown:
             return []
 
-        bullets = self._create_bullets_for_level()
+        bullets = create_bullets(
+            self.weapon_type, self.weapon_level, self.rect.centerx, self.rect.top
+        )
         for bullet in bullets:
             bullet_group.add(bullet)
 
@@ -194,6 +193,17 @@ class Player(pygame.sprite.Sprite):
                 settings.COLOR_MAGNET,
                 self.rect.center,
                 magnet_radius,
+                1,
+            )
+
+        if self.rapid_active:
+            pulse = abs(math.sin(pygame.time.get_ticks() * 0.015))
+            rapid_radius = 28 + int(pulse * 4)
+            pygame.draw.circle(
+                surface,
+                settings.COLOR_RAPID,
+                self.rect.center,
+                rapid_radius,
                 1,
             )
 

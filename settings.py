@@ -51,43 +51,82 @@ EXTRA_LIFE_SCORE = 5000  # Alle N Punkte ein Extraleben
 INVINCIBILITY_MS = 1500  # Unverwundbarkeit nach Treffer (Millisekunden)
 START_GRACE_MS = 2500  # Kurze Unverwundbarkeit nach Spielstart
 
-# Projektile
+# Waffensystem
+MAX_WEAPON_LEVEL = 3
+LASER_HIT_INVINCIBILITY_MS = 1000  # Unverwundbarkeit nach Waffen-Stufen-Verlust
+
+# Blaster / Standard
 BULLET_SPEED = 10
 BULLET_WIDTH = 8
 BULLET_HEIGHT = 24
-BULLET_COOLDOWN = 250  # Stufe 1–3: Mindestabstand zwischen Schüssen (ms)
-BULLET_COOLDOWN_L4 = 150  # Stufe 4: schnellere Feuerrate
-BULLET_COOLDOWN_L5 = 120  # Stufe 5: ultimative Feuerrate
-DUAL_SHOT_OFFSET = 14  # Abstand der beiden Strahlen bei Stufe 2
-FAN_ANGLE_L3 = 12  # Fächer-Winkel für Stufe 3 und 4 (Grad)
+DUAL_SHOT_OFFSET = 14
+FAN_ANGLE_L3 = 12
 
-# Plasmastrahl (Laser-Stufe 5)
+# Streuung
+SPREAD_BULLET_SPEED = 9
+SPREAD_BULLET_WIDTH = 6
+SPREAD_BULLET_HEIGHT = 18
+
+# Strahl (schnell)
+BEAM_BULLET_SPEED = 13
+BEAM_BULLET_WIDTH = 6
+BEAM_BULLET_HEIGHT = 22
+
+# Impuls (schwer)
+PULSE_BULLET_SPEED = 7
+PULSE_BULLET_WIDTH = 14
+PULSE_BULLET_HEIGHT = 28
+PULSE_BULLET_DAMAGE = 2
+COLOR_PULSE = (255, 90, 70)
+
+# Rakete (homing)
+MISSILE_BULLET_SPEED = 6
+MISSILE_BULLET_WIDTH = 12
+MISSILE_BULLET_HEIGHT = 20
+MISSILE_BULLET_DAMAGE = 2
+MISSILE_HOMING_STRENGTH = 0.35
+MISSILE_HOMING_RANGE = 280
+MISSILE_MAX_SPEED = 9
+
+# Plasma (durchdringend)
 PLASMA_WIDTH = 16
 PLASMA_HEIGHT = 40
+PLASMA_WIDTH_WIDE = 22
+PLASMA_HEIGHT_WIDE = 44
 PLASMA_SPEED = 12
+PLASMA_BULLET_DAMAGE = 2
 COLOR_PLASMA = (80, 200, 255)
 COLOR_PLASMA_CORE = (200, 255, 255)
 
-# Laser-Stufen & Power-Ups
-MAX_LASER_LEVEL = 5
-LASER_HIT_INVINCIBILITY_MS = 1000  # Unverwundbarkeit nach Laser-Stufen-Verlust
-POWERUP_DROP_CHANCE = 0.25  # 25 % Drop-Chance → je ~5 % pro Typ (0.25 × 0.2)
+# Rapid-Fire-Buff
+RAPID_DURATION_MS = 7000
+COLOR_RAPID = (255, 140, 220)
+
+# Power-Ups
+POWERUP_DROP_CHANCE = 0.28
 POWERUP_SPEED = 2
 POWERUP_SIZE = 32
-# Gleichverteilung: jeder Typ ~5 % pro zerstörtem Gegner
-POWERUP_WEIGHT_LASER = 0.2
-POWERUP_WEIGHT_DRONE = 0.2
-POWERUP_WEIGHT_SHIELD = 0.2
-POWERUP_WEIGHT_BOMB = 0.2
-POWERUP_WEIGHT_MAGNET = 0.2
-POWERUP_MAX_BONUS_SCORE = 50  # Punkte, wenn Power-Up bereits auf Maximum ist
-FEEDBACK_DURATION_MS = 1200  # Anzeigedauer für MAX-/Effekt-Hinweise
+POWERUP_WEIGHT_UPGRADE = 0.14
+POWERUP_WEIGHT_SPREAD = 0.09
+POWERUP_WEIGHT_BEAM = 0.09
+POWERUP_WEIGHT_PULSE = 0.08
+POWERUP_WEIGHT_MISSILE = 0.07
+POWERUP_WEIGHT_PLASMA = 0.04
+POWERUP_WEIGHT_DRONE = 0.10
+POWERUP_WEIGHT_SHIELD = 0.10
+POWERUP_WEIGHT_BOMB = 0.07
+POWERUP_WEIGHT_MAGNET = 0.08
+POWERUP_WEIGHT_RAPID = 0.06
+POWERUP_WEIGHT_REPAIR = 0.03
+POWERUP_MAX_BONUS_SCORE = 50
+FEEDBACK_DURATION_MS = 1200
 COLOR_POWERUP = (50, 220, 80)
 COLOR_POWERUP_GLOW = (150, 255, 150)
 COLOR_DRONE = (100, 180, 255)
 COLOR_SHIELD_RING = (80, 160, 255)
 COLOR_BOMB = (255, 80, 60)
 COLOR_MAGNET = (255, 215, 80)
+COLOR_REPAIR = (80, 255, 120)
 
 # Magnet-Modus
 MAGNET_DURATION_MS = 8000
@@ -205,9 +244,18 @@ PARTICLE_COLORS = [
 ENGINE_TRAIL_COLORS = [(80, 150, 255), (120, 190, 255), (60, 110, 200)]
 HIT_SPARK_COLORS = [(255, 255, 200), (255, 220, 120)]
 POWERUP_PICKUP_COLORS = {
-    "laser": [(50, 220, 80), (150, 255, 150)],
+    "upgrade": [(50, 220, 80), (150, 255, 150)],
+    "spread": [(255, 220, 80), (255, 240, 150)],
+    "beam": [(100, 180, 255), (180, 220, 255)],
+    "pulse": [(255, 100, 80), (255, 160, 120)],
+    "missile": [(255, 80, 60), (255, 150, 100)],
+    "plasma": [(80, 200, 255), (150, 240, 255)],
     "drone": [(100, 180, 255), (180, 220, 255)],
     "shield": [(80, 160, 255), (150, 200, 255)],
     "bomb": [(255, 80, 60), (255, 150, 100)],
     "magnet": [(255, 215, 80), (255, 240, 150)],
+    "rapid": [(255, 140, 220), (255, 200, 240)],
+    "repair": [(80, 255, 120), (150, 255, 180)],
+    # Legacy alias
+    "laser": [(50, 220, 80), (150, 255, 150)],
 }

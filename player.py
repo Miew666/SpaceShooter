@@ -122,7 +122,7 @@ class Player(pygame.sprite.Sprite):
         if up:
             self.rect.y -= settings.PLAYER_SPEED
         if down:
-            self.rect.y -= settings.PLAYER_SPEED
+            self.rect.y += settings.PLAYER_SPEED
 
         if left and not right:
             self._tilt_angle = max(-15.0, self._tilt_angle - 1.5)

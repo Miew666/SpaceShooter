@@ -1,7 +1,7 @@
 # Space Shooter
 
-Pygame-Shooter mit drei Gegnertypen, fünf Laser-Stufen, Drohnen,
-Schild, Magnet und Smart-Bomb-Power-Ups.
+Pygame-Shooter mit Wellen, Bossen, Elite-Gegnern, mehreren Waffentypen,
+Drohnen, Power-Ups, Combos, Sound und Highscore.
 
 ## Auf dem Handy spielen
 
@@ -15,7 +15,7 @@ wird mit unverzerrtem Seitenverhältnis angezeigt.
 - Finger auf dem Spielfeld halten und ziehen: Schiff bewegen und automatisch feuern.
   Das Schiff bewegt sich relativ zum Finger, damit es sichtbar bleibt.
 - Loslassen stoppt das Feuern. Ein zweiter Finger übernimmt die Steuerung nicht.
-- Oben rechts: Pause. Zum Fortsetzen auf das Spielfeld tippen.
+- Oben rechts: Pause. Im Menü „Weiter“ oder „Neustart“ antippen.
 - Nach Game Over auf das Spielfeld tippen, um neu zu starten.
 - Beim Fokusverlust pausiert das Spiel.
 
@@ -36,7 +36,8 @@ Artefakt und veröffentlichen noch nichts.
 
 ## Lokal starten
 
-Desktop (Pfeiltasten, Leertaste, P/Enter für Pause, R für Neustart, Esc beendet):
+Desktop (Pfeiltasten/WASD oder Maus ziehen, Leertaste schießt, Esc/P für Pause,
+R für Neustart, M für Ton, F11 für Vollbild):
 
 ```sh
 python -m pip install -r requirements.txt

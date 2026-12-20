@@ -1,4 +1,4 @@
-"""Aufsammelbare Power-Ups — verschiedene Typen mit unterschiedlichen Effekten."""
+"""Aufsammelbare Power-Ups — Waffen, Buffs und Hilfsmittel."""
 
 import math
 
@@ -11,30 +11,49 @@ from assets import Assets
 class PowerUpType:
     """Typen von Power-Ups."""
 
-    LASER = "laser"
+    UPGRADE = "upgrade"
+    SPREAD = "spread"
+    BEAM = "beam"
+    PULSE = "pulse"
+    MISSILE = "missile"
+    PLASMA = "plasma"
     DRONE = "drone"
     SHIELD = "shield"
     BOMB = "bomb"
     MAGNET = "magnet"
+    RAPID = "rapid"
+    REPAIR = "repair"
+
+    # Legacy-Alias
+    LASER = UPGRADE
 
 
 # Grafik-Zuordnung pro Typ
 _POWERUP_IMAGES = {
-    PowerUpType.LASER: lambda: Assets.powerup_laser,
+    PowerUpType.UPGRADE: lambda: Assets.powerup_upgrade,
+    PowerUpType.SPREAD: lambda: Assets.powerup_spread,
+    PowerUpType.BEAM: lambda: Assets.powerup_beam,
+    PowerUpType.PULSE: lambda: Assets.powerup_pulse,
+    PowerUpType.MISSILE: lambda: Assets.powerup_missile,
+    PowerUpType.PLASMA: lambda: Assets.powerup_plasma,
     PowerUpType.DRONE: lambda: Assets.powerup_drone,
     PowerUpType.SHIELD: lambda: Assets.powerup_shield,
     PowerUpType.BOMB: lambda: Assets.powerup_bomb,
     PowerUpType.MAGNET: lambda: Assets.powerup_magnet,
+    PowerUpType.RAPID: lambda: Assets.powerup_rapid,
+    PowerUpType.REPAIR: lambda: Assets.powerup_repair,
 }
 
 
 class PowerUp(pygame.sprite.Sprite):
     """Fällt von zerstörten Gegnern; beim Magnet-Modus zum Spieler gezogen."""
 
-    def __init__(self, x: int, y: int, powerup_type: str = PowerUpType.LASER):
+    def __init__(self, x: int, y: int, powerup_type: str = PowerUpType.UPGRADE):
         super().__init__()
         self.type = powerup_type
-        image_getter = _POWERUP_IMAGES.get(powerup_type, _POWERUP_IMAGES[PowerUpType.LASER])
+        image_getter = _POWERUP_IMAGES.get(
+            powerup_type, _POWERUP_IMAGES[PowerUpType.UPGRADE]
+        )
         self.image = image_getter().copy()
         self.rect = self.image.get_rect(center=(x, y))
 

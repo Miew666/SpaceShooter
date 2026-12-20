@@ -5,16 +5,19 @@ from unittest.mock import patch
 
 import pygame
 import settings
+from audio import Audio
 from game import Game
 
 
 class MobileTests(unittest.TestCase):
     def setUp(self):
         self.game = Game()
+        self.game._start_game()
         pygame.event.clear()
 
     def tearDown(self):
         pygame.quit()
+        Audio._initialized = False
 
     def finger(self, kind, finger_id=1, x=0.5, y=0.5):
         pygame.event.post(pygame.event.Event(
@@ -93,10 +96,47 @@ class MobileTests(unittest.TestCase):
     def test_browser_start_screen(self):
         with patch("game.sys.platform", "emscripten"):
             game = Game()
-        self.assertTrue(game.paused)
+        self.assertTrue(game.show_title)
         game._draw()
         game._pointer_down(1, game.display_rect.center)
+        self.assertFalse(game.show_title)
         self.assertFalse(game.paused)
+        self.assertEqual([label for label, _ in game._pause_options()], ["Weiter", "Neustart"])
+        for key in (pygame.K_ESCAPE, pygame.K_q):
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
+        self.assertTrue(game._handle_events())
+        self.assertTrue(game.paused)
+
+    def tap_virtual(self, x, y):
+        rect = self.game.display_rect
+        self.game._pointer_down(1, (
+            rect.x + x * rect.width / settings.SCREEN_WIDTH,
+            rect.y + y * rect.height / settings.SCREEN_HEIGHT,
+        ))
+
+    def test_pause_button_and_menu_rows(self):
+        self.tap_virtual(735, 70)
+        self.assertTrue(self.game.paused)
+        self.game.score = 50
+        self.tap_virtual(400, 280)
+        self.assertFalse(self.game.paused)
+        self.assertEqual(self.game.score, 50)
+        self.game._pause()
+        self.tap_virtual(400, 320)
+        self.assertFalse(self.game.paused)
+        self.assertEqual(self.game.score, 0)
+        self.game._pause()
+        self.tap_virtual(400, 360)
+        self.assertTrue(self.game.quit_requested)
+
+    def test_keyboard_down_moves_down(self):
+        keys = {key: False for key in (
+            pygame.K_LEFT, pygame.K_RIGHT, pygame.K_UP, pygame.K_DOWN,
+            pygame.K_a, pygame.K_d, pygame.K_w, pygame.K_s,
+        )}
+        self.game.player.rect.center = (400, 300)
+        self.game.player.update({**keys, pygame.K_s: True})
+        self.assertGreater(self.game.player.rect.centery, 300)
 
     def test_async_loop_exits(self):
         pygame.event.post(pygame.event.Event(pygame.QUIT))

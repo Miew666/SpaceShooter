@@ -54,6 +54,11 @@ class Assets:
     # Spieler-Projektile
     player_laser: pygame.Surface
     player_plasma: pygame.Surface
+    player_plasma_wide: pygame.Surface
+    player_spread: pygame.Surface
+    player_beam: pygame.Surface
+    player_pulse: pygame.Surface
+    player_missile: pygame.Surface
 
     # Gegner-Projektile
     grunt_laser: pygame.Surface
@@ -66,6 +71,14 @@ class Assets:
     powerup_shield: pygame.Surface
     powerup_bomb: pygame.Surface
     powerup_magnet: pygame.Surface
+    powerup_upgrade: pygame.Surface
+    powerup_spread: pygame.Surface
+    powerup_beam: pygame.Surface
+    powerup_pulse: pygame.Surface
+    powerup_missile: pygame.Surface
+    powerup_plasma: pygame.Surface
+    powerup_rapid: pygame.Surface
+    powerup_repair: pygame.Surface
 
     # Drohnen
     drone_ship: pygame.Surface
@@ -113,6 +126,31 @@ class Assets:
             (settings.PLASMA_WIDTH, settings.PLASMA_HEIGHT),
             settings.COLOR_PLASMA,
         )
+        cls.player_plasma_wide = _load_sprite(
+            "Lasers/laserBlue16.png",
+            (settings.PLASMA_WIDTH_WIDE, settings.PLASMA_HEIGHT_WIDE),
+            settings.COLOR_PLASMA,
+        )
+        cls.player_spread = _load_sprite(
+            "Lasers/laserYellow05.png",
+            (settings.SPREAD_BULLET_WIDTH, settings.SPREAD_BULLET_HEIGHT),
+            (255, 220, 80),
+        )
+        cls.player_beam = _load_sprite(
+            "Lasers/laserBlue07.png",
+            (settings.BEAM_BULLET_WIDTH, settings.BEAM_BULLET_HEIGHT),
+            settings.COLOR_PLAYER,
+        )
+        cls.player_pulse = _load_sprite(
+            "Lasers/laserRed09.png",
+            (settings.PULSE_BULLET_WIDTH, settings.PULSE_BULLET_HEIGHT),
+            settings.COLOR_PULSE,
+        )
+        cls.player_missile = _load_sprite(
+            "Power-ups/powerupRed_star.png",
+            (settings.MISSILE_BULLET_WIDTH, settings.MISSILE_BULLET_HEIGHT),
+            settings.COLOR_BOMB,
+        )
 
         # Grunt-Laser (rot, zeigt nach unten)
         cls.grunt_laser = _load_sprite(
@@ -138,6 +176,29 @@ class Assets:
         powerup_size = (settings.POWERUP_SIZE, settings.POWERUP_SIZE)
         cls.powerup_laser = _load_sprite(
             "Power-ups/powerupGreen_bolt.png", powerup_size, settings.COLOR_POWERUP
+        )
+        cls.powerup_upgrade = cls.powerup_laser
+
+        cls.powerup_spread = _load_sprite(
+            "Power-ups/powerupYellow_bolt.png", powerup_size, (255, 220, 80)
+        )
+        cls.powerup_beam = _load_sprite(
+            "Power-ups/powerupBlue_bolt.png", powerup_size, settings.COLOR_PLAYER
+        )
+        cls.powerup_pulse = _load_sprite(
+            "Power-ups/pill_red.png", powerup_size, settings.COLOR_PULSE
+        )
+        cls.powerup_missile = _load_sprite(
+            "Power-ups/powerupRed_star.png", powerup_size, settings.COLOR_BOMB
+        )
+        cls.powerup_plasma = _load_sprite(
+            "Power-ups/bolt_gold.png", powerup_size, settings.COLOR_PLASMA
+        )
+        cls.powerup_rapid = _load_sprite(
+            "Power-ups/powerupBlue_star.png", powerup_size, settings.COLOR_RAPID
+        )
+        cls.powerup_repair = _load_sprite(
+            "Power-ups/pill_green.png", powerup_size, settings.COLOR_REPAIR
         )
 
         # Drohnen-Power-Up (gelbes Stern-Symbol)
@@ -174,6 +235,11 @@ class Assets:
     def rotated_player_laser(cls, vx: float, vy: float) -> pygame.Surface:
         """Spieler-Laser für Fächer-Schüsse drehen."""
         return _rotate_to_velocity(cls.player_laser, vx, vy)
+
+    @classmethod
+    def rotated_spread(cls, vx: float, vy: float) -> pygame.Surface:
+        """Streu-Schuss in Schussrichtung drehen."""
+        return _rotate_to_velocity(cls.player_spread, vx, vy)
 
     @classmethod
     def rotated_sniper_beam(cls, vx: float, vy: float) -> pygame.Surface:

@@ -108,8 +108,8 @@ class Player(pygame.sprite.Sprite):
         for drone in self.drones:
             drone.update()
 
-    def update(self, keys: pygame.key.ScancodeWrapper) -> None:
-        """Bewegung per Pfeiltasten oder WASD; Position an Bildschirmränder clampen."""
+    def update(self, keys: pygame.key.ScancodeWrapper, movement=(0, 0)) -> None:
+        """Bewegung per Pfeiltasten, WASD oder Ziehgeste; Position an Bildschirmränder clampen."""
         left = keys[pygame.K_LEFT] or keys[pygame.K_a]
         right = keys[pygame.K_RIGHT] or keys[pygame.K_d]
         up = keys[pygame.K_UP] or keys[pygame.K_w]
@@ -123,6 +123,10 @@ class Player(pygame.sprite.Sprite):
             self.rect.y -= settings.PLAYER_SPEED
         if down:
             self.rect.y += settings.PLAYER_SPEED
+
+        self.rect.move_ip(round(movement[0]), round(movement[1]))
+        left = left or movement[0] < 0
+        right = right or movement[0] > 0
 
         if left and not right:
             self._tilt_angle = max(-15.0, self._tilt_angle - 1.5)

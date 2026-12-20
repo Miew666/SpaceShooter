@@ -1,8 +1,10 @@
 """Zentrale Spielklasse — Schleife, Spawning, Kollisionen und UI."""
 
-import random
-
+import asyncio
 import math
+import platform
+import random
+import sys
 
 import pygame
 
@@ -19,6 +21,11 @@ from starfield import Starfield
 from weapons import WEAPON_COLORS, WEAPON_NAMES, WeaponType
 
 
+PAUSE_BUTTON = pygame.Rect(680, 42, 110, 56)
+PAUSE_MENU_Y = 280
+PAUSE_MENU_SPACING = 40
+
+
 class Game:
     """Steuert den gesamten Spielablauf."""
 
@@ -26,12 +33,16 @@ class Game:
         pygame.init()
         pygame.display.set_caption("Space Shooter")
 
+        self.web = sys.platform == "emscripten"
+        self.quit_requested = False
         display_info = pygame.display.Info()
         self.native_width = display_info.current_w
         self.native_height = display_info.current_h
+        if self.web:
+            self.native_width, self.native_height = 800, 600
         self.screen = pygame.display.set_mode(
             (self.native_width, self.native_height),
-            pygame.FULLSCREEN,
+            pygame.RESIZABLE if self.web else pygame.FULLSCREEN,
         )
 
         # Virtuelle Spielfläche — Logik bleibt bei fester Auflösung
@@ -39,7 +50,6 @@ class Game:
             (settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT)
         )
         self._compute_display_rect()
-        self.present_surface = pygame.Surface(self.display_rect.size)
         self.is_fullscreen = True
 
         Assets.load()
@@ -67,6 +77,7 @@ class Game:
         self.display_rect = pygame.Rect(
             offset_x, offset_y, scaled_width, scaled_height
         )
+        self.present_surface = pygame.Surface(self.display_rect.size)
 
     def _reset_state(self, spawn_enemies: bool = True) -> None:
         """Spielzustand für Neustart zurücksetzen."""
@@ -84,6 +95,7 @@ class Game:
         self.game_over = False
         self.paused = False
         self.pause_selection = 0
+        self._clear_touch()
         self.feedback_message = ""
         self.feedback_until = 0
         self.feedback_color = settings.COLOR_WHITE
@@ -171,7 +183,7 @@ class Game:
             self.native_width = settings.SCREEN_WIDTH
             self.native_height = settings.SCREEN_HEIGHT
         self._compute_display_rect()
-        self.present_surface = pygame.Surface(self.display_rect.size)
+        self._clear_touch()
 
     def _get_spawn_interval(self) -> int:
         """Spawnintervall abhängig von der aktuellen Welle."""
@@ -320,29 +332,120 @@ class Game:
             self._maybe_make_elite(enemy)
             self.enemies.add(enemy)
 
+    def _clear_touch(self) -> None:
+        """Laufende Finger- oder Mausgeste verwerfen."""
+        self.touch_id = None
+        self.touch_position = None
+        self.touch_delta = [0.0, 0.0]
+
+    def _pause(self) -> None:
+        """Laufendes Spiel pausieren."""
+        if self.show_title or self.game_over:
+            return
+        self.paused = True
+        self.pause_selection = 0
+
+    def _pause_options(self) -> list[tuple[str, str]]:
+        """Einträge im Pause-Menü — im Browser gibt es kein Beenden."""
+        options = [("Weiter", "Esc / Enter"), ("Neustart", "R")]
+        if not self.web:
+            options.append(("Beenden", "Q"))
+        return options
+
+    def _pointer_down(self, pointer_id, position) -> None:
+        """Antippen oder Klicken: Menüs bedienen oder Steuerung beginnen."""
+        if not self.display_rect.collidepoint(position):
+            return
+        x = (position[0] - self.display_rect.x) * settings.SCREEN_WIDTH / self.display_rect.width
+        y = (position[1] - self.display_rect.y) * settings.SCREEN_HEIGHT / self.display_rect.height
+        if self.game_over or self.show_title:
+            self._start_game()
+            return
+        if self.paused:
+            row = round((y - PAUSE_MENU_Y) / PAUSE_MENU_SPACING)
+            self.pause_selection = row if 0 <= row < len(self._pause_options()) else 0
+            self._clear_touch()
+            if not self._activate_pause_selection():
+                self.quit_requested = True
+            return
+        if PAUSE_BUTTON.collidepoint(x, y):
+            self._pause()
+            self._clear_touch()
+            return
+        if self.touch_id is None:
+            self.touch_id = pointer_id
+            self.touch_position = position
+
+    def _pointer_move(self, pointer_id, position) -> None:
+        """Ziehbewegung in Spielkoordinaten aufsummieren."""
+        if pointer_id != self.touch_id or self.touch_position is None:
+            return
+        self.touch_delta[0] += (position[0] - self.touch_position[0]) * settings.SCREEN_WIDTH / self.display_rect.width
+        self.touch_delta[1] += (position[1] - self.touch_position[1]) * settings.SCREEN_HEIGHT / self.display_rect.height
+        self.touch_position = position
+
+    def _handle_resize(self, width: int, height: int) -> None:
+        """Darstellung an neue Fenstergröße oder Drehung anpassen."""
+        self.native_width, self.native_height = max(1, width), max(1, height)
+        if self.web:
+            self.screen = pygame.display.set_mode(
+                (self.native_width, self.native_height), pygame.RESIZABLE
+            )
+        self._compute_display_rect()
+        self._clear_touch()
+
+    def _handle_pointer_event(self, event) -> None:
+        """Touch und Maus verarbeiten."""
+        if event.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+            position = (event.x * self.native_width, event.y * self.native_height)
+            if event.type == pygame.FINGERDOWN:
+                self._pointer_down(event.finger_id, position)
+            elif event.type == pygame.FINGERMOTION:
+                self._pointer_move(event.finger_id, position)
+            elif event.finger_id == self.touch_id:
+                self._clear_touch()
+        elif not getattr(event, "touch", False):
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                self._pointer_down("mouse", event.pos)
+            elif event.type == pygame.MOUSEMOTION:
+                self._pointer_move("mouse", event.pos)
+            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                if self.touch_id == "mouse":
+                    self._clear_touch()
+
     def _handle_events(self) -> bool:
-        """Tastatur- und Fenster-Events verarbeiten. False = Spiel beenden."""
+        """Touch, Maus, Tastatur und Fenster-Events verarbeiten. False = Spiel beenden."""
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return False
+            if event.type == pygame.VIDEORESIZE:
+                self._handle_resize(event.w, event.h)
+                continue
+            if event.type == pygame.WINDOWFOCUSLOST:
+                self._pause()
+                self._clear_touch()
+                continue
             if event.type != pygame.KEYDOWN:
+                self._handle_pointer_event(event)
+                if self.quit_requested:
+                    return False
                 continue
 
             if self.game_over:
                 if event.key == pygame.K_r:
                     self._start_game()
-                elif event.key == pygame.K_ESCAPE:
+                elif event.key == pygame.K_ESCAPE and not self.web:
                     return False
                 continue
 
             if self.show_title:
                 if event.key in (pygame.K_RETURN, pygame.K_SPACE):
                     self._start_game()
-                elif event.key == pygame.K_ESCAPE:
+                elif event.key == pygame.K_ESCAPE and not self.web:
                     return False
                 continue
 
-            if event.key == pygame.K_F11:
+            if event.key == pygame.K_F11 and not self.web:
                 self._toggle_fullscreen()
                 continue
 
@@ -355,23 +458,23 @@ class Game:
                 continue
 
             if self.paused:
-                if event.key == pygame.K_ESCAPE:
+                if event.key in (pygame.K_ESCAPE, pygame.K_p):
                     self.paused = False
                 elif event.key in (pygame.K_UP, pygame.K_w):
-                    self.pause_selection = (self.pause_selection - 1) % 3
+                    self.pause_selection = (self.pause_selection - 1) % len(self._pause_options())
                 elif event.key in (pygame.K_DOWN, pygame.K_s):
-                    self.pause_selection = (self.pause_selection + 1) % 3
+                    self.pause_selection = (self.pause_selection + 1) % len(self._pause_options())
                 elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
                     if not self._activate_pause_selection():
                         return False
                 elif event.key == pygame.K_r:
                     self.paused = False
                     self._start_game()
-                elif event.key == pygame.K_q:
+                elif event.key == pygame.K_q and not self.web:
                     return False
-            elif event.key == pygame.K_ESCAPE:
-                self.paused = True
-                self.pause_selection = 0
+            elif event.key in (pygame.K_ESCAPE, pygame.K_p):
+                self._pause()
+                self._clear_touch()
 
         return True
 
@@ -738,9 +841,11 @@ class Game:
             return
 
         keys = pygame.key.get_pressed()
-        self.player.update(keys)
+        movement = tuple(self.touch_delta)
+        self.touch_delta = [0.0, 0.0]
+        self.player.update(keys, movement)
 
-        if any(
+        if any(movement) or any(
             keys[key]
             for key in (
                 pygame.K_LEFT,
@@ -760,7 +865,7 @@ class Game:
                     self.particles,
                 )
 
-        if keys[pygame.K_SPACE]:
+        if keys[pygame.K_SPACE] or self.touch_id is not None:
             new_bullets = self.player.shoot(self.bullets)
             if new_bullets:
                 Audio.play_shoot()
@@ -972,7 +1077,7 @@ class Game:
         kills_rect = kills_surf.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 66))
         self.game_surface.blit(kills_surf, kills_rect)
 
-        hint = self.font.render("R = Neustart  |  Esc = Beenden", True, settings.COLOR_GRAY)
+        hint = self.font.render("Tippen oder R = Neustart" if self.web else "Klick oder R = Neustart  |  Esc = Beenden", True, settings.COLOR_GRAY)
         hint_rect = hint.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2 + 106))
         self.game_surface.blit(hint, hint_rect)
 
@@ -991,9 +1096,9 @@ class Game:
         self.game_surface.blit(title, title_rect)
 
         lines = [
-            "Pfeiltasten / WASD — Bewegen",
-            "Leertaste — Schießen",
-            "Esc — Pause  |  M — Ton  |  F11 — Vollbild",
+            "Pfeiltasten / WASD — Bewegen  |  Leertaste — Schießen",
+            "Finger oder Maus ziehen — Bewegen und Schießen",
+            "Esc / P — Pause  |  M — Ton" + ("" if self.web else "  |  F11 — Vollbild"),
             "Grüner Blitz — Waffen-Upgrade",
             "Farbige Blitze/Sterne — Neue Waffe",
             "Alle 10 Wellen erscheint ein Boss!",
@@ -1004,7 +1109,7 @@ class Game:
             self.game_surface.blit(text, rect)
 
         start = self.font.render(
-            f"Enter — Starten   |   Rekord: {self.highscore}   Welle: {self.best_wave}",
+            f"Tippen / Enter — Starten   |   Rekord: {self.highscore}   Welle: {self.best_wave}",
             True,
             settings.COLOR_WHITE,
         )
@@ -1031,21 +1136,16 @@ class Game:
         stats_rect = stats.get_rect(center=(settings.SCREEN_WIDTH // 2, 200))
         self.game_surface.blit(stats, stats_rect)
 
-        options = [
-            ("Weiter", "Esc / Enter"),
-            ("Neustart", "R"),
-            ("Beenden", "Q"),
-        ]
-        start_y = 280
+        options = self._pause_options()
         for index, (label, hint) in enumerate(options):
             selected = index == self.pause_selection
             color = settings.COLOR_WHITE if selected else settings.COLOR_GRAY
             prefix = "> " if selected else "  "
             text = self.font.render(f"{prefix}{label}  ({hint})", True, color)
-            text_rect = text.get_rect(center=(settings.SCREEN_WIDTH // 2, start_y + index * 40))
+            text_rect = text.get_rect(center=(settings.SCREEN_WIDTH // 2, PAUSE_MENU_Y + index * PAUSE_MENU_SPACING))
             self.game_surface.blit(text, text_rect)
 
-        hint = self.font.render("Pfeiltasten / W-S zum Navigieren", True, settings.COLOR_GRAY)
+        hint = self.font.render("Antippen oder Pfeiltasten / W-S und Enter", True, settings.COLOR_GRAY)
         hint_rect = hint.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT - 60))
         self.game_surface.blit(hint, hint_rect)
 
@@ -1219,6 +1319,8 @@ class Game:
             self._draw_title_screen()
         elif self.paused:
             self._draw_pause_menu()
+        else:
+            self._draw_pause_button()
 
         self._draw_flash()
 
@@ -1233,6 +1335,14 @@ class Game:
         )
         self.screen.blit(self.present_surface, blit_pos)
         pygame.display.flip()
+        if self.web and hasattr(platform, "window"):
+            platform.window.canvas.setAttribute("aria-label", "Space Shooter Spielfeld")
+
+    def _draw_pause_button(self) -> None:
+        """Pause-Schaltfläche für Touch und Maus zeichnen."""
+        pygame.draw.rect(self.game_surface, (30, 50, 80), PAUSE_BUTTON, border_radius=8)
+        text = self._render_text("pause_button", "Pause", self.font, settings.COLOR_WHITE)
+        self.game_surface.blit(text, text.get_rect(center=PAUSE_BUTTON.center))
 
     def _draw_flash(self) -> None:
         """Smart-Bomb-Blitz über die virtuelle Spielfläche legen."""
@@ -1248,12 +1358,18 @@ class Game:
         flash.fill((*self._flash_color, alpha))
         self.game_surface.blit(flash, (0, 0))
 
-    def run(self) -> None:
+    async def run(self) -> None:
         """Hauptspielschleife starten."""
         running = True
         while running:
+            frame_start = pygame.time.get_ticks()
             running = self._handle_events()
             self._update()
             self._draw()
-            self.clock.tick(settings.FPS)
+            if self.web:
+                elapsed = (pygame.time.get_ticks() - frame_start) / 1000
+                await asyncio.sleep(max(0, 1 / settings.FPS - elapsed))
+            else:
+                self.clock.tick(settings.FPS)
+                await asyncio.sleep(0)
         pygame.quit()

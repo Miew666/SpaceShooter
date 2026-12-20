@@ -31,5 +31,8 @@ def save_highscore(score: int, wave: int = 0) -> tuple[int, int]:
         best_score = score
     if wave > best_wave:
         best_wave = wave
-    HIGHSCORE_FILE.write_text(f"{best_score},{best_wave}", encoding="utf-8")
+    try:
+        HIGHSCORE_FILE.write_text(f"{best_score},{best_wave}", encoding="utf-8")
+    except OSError:
+        pass  # Spiel läuft auch ohne beschreibbaren Speicher weiter
     return best_score, best_wave
